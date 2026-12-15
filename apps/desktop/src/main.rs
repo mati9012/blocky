@@ -1,0 +1,34 @@
+use std::time::Duration;
+
+use gpui_kit::{AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+
+fn main() {
+    let smoke_test = std::env::args().any(|arg| arg == "--smoke-test");
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::AllAssets)
+        .run(move |cx| {
+            blocky_desktop::init(cx);
+            let bounds = Bounds::centered(None, size(px(1440.), px(960.)), cx);
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    titlebar: Some(TitlebarOptions {
+                        title: Some("Blocky".into()),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+                cx,
+                |_, cx| cx.new(|_| blocky_desktop::Blocky::default()),
+            )
+            .detach();
+            if smoke_test {
+                cx.spawn(async |cx| {
+                    cx.background_executor().timer(Duration::from_secs(2)).await;
+                    cx.update(|cx| cx.quit());
+                })
+                .detach();
+            }
+            cx.activate(true);
+        });
+}

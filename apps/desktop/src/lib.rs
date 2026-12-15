@@ -1,0 +1,242 @@
+mod dashboard;
+mod draw;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{ActiveTheme, Icon, Theme, ThemeMode};
+use gpui_kit::{
+    App, Context, FontWeight, Hsla, IntoElement, ParentElement, Render, Role, Styled,
+    TestSupportExt, Window, div, prelude::*, px, rgb,
+};
+
+pub use dashboard::ADDRESS;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Page {
+    #[default]
+    Dashboard,
+    Servers,
+    Backups,
+    Plugins,
+    Mods,
+    Files,
+    Activity,
+    Settings,
+    Network,
+}
+
+impl Page {
+    pub const ALL: [Page; 9] = [
+        Page::Dashboard,
+        Page::Servers,
+        Page::Backups,
+        Page::Plugins,
+        Page::Mods,
+        Page::Files,
+        Page::Activity,
+        Page::Settings,
+        Page::Network,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Page::Dashboard => "Dashboard",
+            Page::Servers => "Servers",
+            Page::Backups => "Backups",
+            Page::Plugins => "Plugins",
+            Page::Mods => "Mods",
+            Page::Files => "Files",
+            Page::Activity => "Activity",
+            Page::Settings => "Settings",
+            Page::Network => "Network",
+        }
+    }
+
+    pub fn nav_id(self) -> &'static str {
+        match self {
+            Page::Dashboard => "nav-dashboard",
+            Page::Servers => "nav-servers",
+            Page::Backups => "nav-backups",
+            Page::Plugins => "nav-plugins",
+            Page::Mods => "nav-mods",
+            Page::Files => "nav-files",
+            Page::Activity => "nav-activity",
+            Page::Settings => "nav-settings",
+            Page::Network => "nav-network",
+        }
+    }
+
+    fn icon(self) -> IconName {
+        match self {
+            Page::Dashboard => IconName::House,
+            Page::Servers => IconName::Server,
+            Page::Backups => IconName::DatabaseBackup,
+            Page::Plugins => IconName::Puzzle,
+            Page::Mods => IconName::Box,
+            Page::Files => IconName::Folder,
+            Page::Activity => IconName::Activity,
+            Page::Settings => IconName::Settings,
+            Page::Network => IconName::Globe,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Range {
+    #[default]
+    Day,
+    Week,
+}
+
+#[derive(Default)]
+pub struct Blocky {
+    pub page: Page,
+    pub range: Range,
+    pub copied: bool,
+}
+
+pub fn init(cx: &mut App) {
+    gpui_kit::init(cx);
+    Theme::change(ThemeMode::Dark, None, cx);
+}
+
+pub struct Palette {
+    pub bg: Hsla,
+    pub tile: Hsla,
+    pub line: Hsla,
+    pub text: Hsla,
+    pub muted: Hsla,
+    pub accent: Hsla,
+    pub strong: Hsla,
+    pub track: Hsla,
+    pub ok: Hsla,
+    pub warn: Hsla,
+    pub off: Hsla,
+}
+
+pub fn palette(dark: bool) -> Palette {
+    let c = |hex: u32| Hsla::from(rgb(hex));
+    if dark {
+        Palette {
+            bg: c(0x0B0B0D),
+            tile: c(0x151518),
+            line: c(0x26262C),
+            text: c(0xF5F5F7),
+            muted: c(0xA09FAA),
+            accent: c(0xC4B1F5),
+            strong: c(0xA78BFA),
+            track: c(0x2A2A31),
+            ok: c(0x4ADE80),
+            warn: c(0xFBBF24),
+            off: c(0x8E8D98),
+        }
+    } else {
+        Palette {
+            bg: c(0xF3F2F7),
+            tile: c(0xFFFFFF),
+            line: c(0xE4E2EC),
+            text: c(0x131216),
+            muted: c(0x5D5B68),
+            accent: c(0x6D4FD0),
+            strong: c(0x7C5CD6),
+            track: c(0xECE9F3),
+            ok: c(0x15803D),
+            warn: c(0xB45309),
+            off: c(0x6E6C78),
+        }
+    }
+}
+
+impl Blocky {
+    fn rail(&self, p: &Palette, dark: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let (text, bg, muted) = (p.text, p.bg, p.muted);
+        div()
+            .w(px(76.))
+            .h_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(8.))
+            .py(px(24.))
+            .border_r_1()
+            .border_color(p.line)
+            .child(draw::logo(p).size(px(36.)).mb(px(20.)))
+            .children(Page::ALL.map(|page| {
+                let active = page == self.page;
+                div()
+                    .id(page.nav_id())
+                    .role(Role::Button)
+                    .test_support()
+                    .aria_label(page.title())
+                    .size(px(48.))
+                    .rounded(px(14.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .when(active, |d| d.bg(text).text_color(bg))
+                    .when(!active, |d| {
+                        d.text_color(muted).hover(|s| s.text_color(text))
+                    })
+                    .child(Icon::new(page.icon()).size(px(20.)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.page = page;
+                        cx.notify();
+                    }))
+            }))
+            .child(div().flex_1())
+            .child(
+                div()
+                    .id("theme-toggle")
+                    .role(Role::Button)
+                    .test_support()
+                    .aria_label(if dark {
+                        "Switch to light theme"
+                    } else {
+                        "Switch to dark theme"
+                    })
+                    .size(px(44.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(p.line)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .child(
+                        Icon::new(if dark { IconName::Sun } else { IconName::Moon }).size(px(20.)),
+                    )
+                    .on_click(cx.listener(move |_, _, window, cx| {
+                        let mode = if dark {
+                            ThemeMode::Light
+                        } else {
+                            ThemeMode::Dark
+                        };
+                        Theme::change(mode, Some(window), cx);
+                        cx.notify();
+                    })),
+            )
+    }
+}
+
+impl Render for Blocky {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let dark = cx.theme().is_dark();
+        let p = palette(dark);
+        let content = match self.page {
+            Page::Dashboard => dashboard::render(self, &p, cx).into_any_element(),
+            page => div()
+                .p(px(28.))
+                .text_size(px(30.))
+                .font_weight(FontWeight::EXTRA_BOLD)
+                .child(page.title())
+                .into_any_element(),
+        };
+        div()
+            .size_full()
+            .flex()
+            .bg(p.bg)
+            .text_color(p.text)
+            .child(self.rail(&p, dark, cx))
+            .child(content)
+    }
+}

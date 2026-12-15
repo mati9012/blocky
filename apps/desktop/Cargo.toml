@@ -1,0 +1,17 @@
+[package]
+name = "blocky-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "blocky-desktop"
+path = "src/main.rs"
+
+[dependencies]
+gpui-kit = "1.0.0"
+
+[dev-dependencies]
+gpui-kit = { version = "1.0.0", features = ["test-support"] }
+assert_cmd = "2.2.2"

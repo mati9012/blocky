@@ -16,6 +16,7 @@ Specyfikacja produktu: [docs/spec.md](docs/spec.md).
 ## Testy
 
 - Każda funkcja ma test e2e uruchamiający prawdziwy binarny `blocky` (`assert_cmd` + `predicates`, katalog `tests/` danego crate'a).
+- Desktop: testy UI bez ekranu (`#[gpui_kit::test]`, klikanie po id elementów) oraz test dymny prawdziwego `blocky-desktop --smoke-test`.
 - Zmiana jest gotowa dopiero, gdy przechodzą:
 
 ```bash
@@ -35,6 +36,7 @@ cargo test
 ```text
 crates/core   modele domenowe i trait ServerRuntime
 apps/cli      binarny `blocky`
+apps/desktop  aplikacja desktop `blocky-desktop` (gpui-kit 1.0, wygląd: bento)
 docs/spec.md  specyfikacja produktu
 ```
 
