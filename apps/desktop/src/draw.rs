@@ -59,33 +59,45 @@ pub fn gauge(value: f32, p: &Palette) -> Canvas<()> {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
-            let width = 10.0;
-            let r = (bounds.size.width - px(width)).min(bounds.size.height - px(width)) / 1.5;
+            let width = 14.0;
+            let r =
+                ((bounds.size.width - px(width)) / 2.0).min((bounds.size.height - px(width)) / 1.5);
             let c = point(bounds.center().x, bounds.origin.y + px(width / 2.0) + r);
             let end = 150.0 + 240.0 * value;
             arc(window, c, r, 150.0, 390.0, width, track);
             arc(window, c, r, 150.0, end, width, fill);
-            let mut hand = round_stroke(4.0);
+            let mut hand = round_stroke(6.0);
             hand.move_to(c);
-            hand.line_to(at(c, r * 0.72, end));
+            hand.line_to(at(c, r * 0.74, end));
             if let Ok(hand) = hand.build() {
                 window.paint_path(hand, needle);
             }
-            dot(window, c, px(6.), fill);
+            dot(window, c, px(9.), fill);
         },
     )
+    .size_full()
 }
 
-pub fn rings(values: Vec<(f32, Hsla)>, track: Hsla, width: f32, gap: f32) -> Canvas<()> {
+pub fn donut(segments: Vec<(f32, Hsla)>, track: Hsla, width: f32) -> Canvas<()> {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
             let c = bounds.center();
-            let outer = bounds.size.width.min(bounds.size.height) / 2.0 - px(width / 2.0);
-            for (i, (fraction, color)) in values.iter().enumerate() {
-                let r = outer - px(i as f32 * (width + gap));
-                arc(window, c, r, 0.0, 360.0, width, track);
-                arc(window, c, r, -90.0, -90.0 + 360.0 * fraction, width, *color);
+            let r = bounds.size.width.min(bounds.size.height) / 2.0 - px(width / 2.0);
+            let shown = segments.iter().filter(|s| s.0 > 0.0).count();
+            let gap = if shown > 1 {
+                (width / r.as_f32()).to_degrees() + 6.0
+            } else {
+                0.0
+            };
+            arc(window, c, r, 0.0, 360.0, width, track);
+            let mut from = -90.0;
+            for (share, color) in &segments {
+                let sweep = 360.0 * share;
+                if *share > 0.0 {
+                    arc(window, c, r, from, from + sweep - gap, width, *color);
+                }
+                from += sweep;
             }
         },
     )

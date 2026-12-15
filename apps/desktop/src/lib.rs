@@ -1,8 +1,10 @@
 mod dashboard;
 mod draw;
 
+use std::borrow::Cow;
+
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme, Icon, Theme, ThemeMode};
+use gpui_kit::component::{ActiveTheme, Icon, Theme, ThemeMode, TitleBar};
 use gpui_kit::{
     App, Context, FontWeight, Hsla, IntoElement, ParentElement, Render, Role, Styled,
     TestSupportExt, Window, div, prelude::*, px, rgb,
@@ -94,8 +96,18 @@ pub struct Blocky {
     pub copied: bool,
 }
 
+const FONT: &str = "Manrope";
+
 pub fn init(cx: &mut App) {
     gpui_kit::init(cx);
+    cx.text_system()
+        .add_fonts(vec![
+            Cow::Borrowed(include_bytes!("../assets/fonts/Manrope-Regular.ttf")),
+            Cow::Borrowed(include_bytes!("../assets/fonts/Manrope-SemiBold.ttf")),
+            Cow::Borrowed(include_bytes!("../assets/fonts/Manrope-Bold.ttf")),
+            Cow::Borrowed(include_bytes!("../assets/fonts/Manrope-ExtraBold.ttf")),
+        ])
+        .expect("embedded Manrope font loads");
     Theme::change(ThemeMode::Dark, None, cx);
 }
 
@@ -148,7 +160,7 @@ pub fn palette(dark: bool) -> Palette {
 
 impl Blocky {
     fn rail(&self, p: &Palette, dark: bool, cx: &mut Context<Self>) -> impl IntoElement {
-        let (text, bg, muted) = (p.text, p.bg, p.muted);
+        let (text, bg, muted, track) = (p.text, p.bg, p.muted, p.track);
         div()
             .w(px(76.))
             .h_full()
@@ -175,7 +187,8 @@ impl Blocky {
                     .cursor_pointer()
                     .when(active, |d| d.bg(text).text_color(bg))
                     .when(!active, |d| {
-                        d.text_color(muted).hover(|s| s.text_color(text))
+                        d.text_color(muted)
+                            .hover(move |s| s.text_color(text).bg(track))
                     })
                     .child(Icon::new(page.icon()).size(px(20.)))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -202,6 +215,7 @@ impl Blocky {
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
+                    .hover(move |s| s.bg(track))
                     .child(
                         Icon::new(if dark { IconName::Sun } else { IconName::Moon }).size(px(20.)),
                     )
@@ -234,9 +248,18 @@ impl Render for Blocky {
         div()
             .size_full()
             .flex()
+            .flex_col()
             .bg(p.bg)
             .text_color(p.text)
-            .child(self.rail(&p, dark, cx))
-            .child(content)
+            .font_family(FONT)
+            .child(TitleBar::new().bg(p.bg).border_color(p.bg))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(self.rail(&p, dark, cx))
+                    .child(content),
+            )
     }
 }

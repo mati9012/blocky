@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use gpui_kit::component::TitleBar;
 use gpui_kit::{AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 
 fn main() {
@@ -14,9 +15,9 @@ fn main() {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(TitlebarOptions {
                         title: Some("Blocky".into()),
-                        ..Default::default()
+                        ..TitleBar::title_bar_options()
                     }),
-                    ..Default::default()
+                    ..TitleBar::window_options()
                 },
                 cx,
                 |_, cx| cx.new(|_| blocky_desktop::Blocky::default()),

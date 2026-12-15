@@ -1,11 +1,12 @@
 use gpui_kit::component::chart::AreaChart;
 use gpui_kit::{
     ClipboardItem, Context, Div, FontWeight, Hsla, IntoElement, ParentElement, Role, SharedString,
-    Stateful, Styled, TestSupportExt, div, prelude::*, px, relative,
+    Stateful, Styled, TestSupportExt, div, linear_color_stop, linear_gradient, prelude::*, px,
+    relative,
 };
 
 use crate::{Blocky, Palette, Range, draw};
-use gpui_kit::base::test_support::Observed;
+use gpui_kit::base::ObservedElement;
 
 pub const ADDRESS: &str = "203.0.113.24:25565";
 
@@ -47,13 +48,13 @@ const WEEK: [(&str, f64); 7] = [
 ];
 
 const UPTIME: [(&str, f32); 7] = [
-    ("M", 1.0),
-    ("T", 1.0),
-    ("W", 0.92),
-    ("T", 1.0),
-    ("F", 0.76),
-    ("S", 1.0),
-    ("S", 0.88),
+    ("M", 100.0),
+    ("T", 100.0),
+    ("W", 99.2),
+    ("T", 100.0),
+    ("F", 97.6),
+    ("S", 100.0),
+    ("S", 98.8),
 ];
 
 const TPS: [f32; 11] = [
@@ -109,7 +110,8 @@ const ACTIVITY: [(&str, &str, &str); 3] = [
     ("Server restarted", "by SteveAdmin", "12 min ago"),
 ];
 
-fn tile(id: &'static str, p: &Palette) -> Observed<Stateful<Div>> {
+fn tile(id: &'static str, p: &Palette) -> ObservedElement<Stateful<Div>> {
+    let hover = p.muted.opacity(0.45);
     div()
         .id(id)
         .test_support()
@@ -122,9 +124,28 @@ fn tile(id: &'static str, p: &Palette) -> Observed<Stateful<Div>> {
         .bg(p.tile)
         .border_1()
         .border_color(p.line)
+        .hover(move |s| s.border_color(hover))
         .flex()
         .flex_col()
         .gap(px(12.))
+}
+
+fn row(id: String, p: &Palette) -> ObservedElement<Stateful<Div>> {
+    let hover = p.track.opacity(0.6);
+    div()
+        .id(SharedString::from(id))
+        .test_support()
+        .flex()
+        .items_center()
+        .gap(px(14.))
+        .py(px(5.))
+        .border_t_1()
+        .border_color(p.line)
+        .hover(move |s| s.bg(hover))
+}
+
+fn button_hover(s: gpui_kit::StyleRefinement) -> gpui_kit::StyleRefinement {
+    s.opacity(0.85)
 }
 
 fn heading(kick: Option<SharedString>, title: &'static str, p: &Palette) -> Div {
@@ -156,13 +177,16 @@ fn muted(text: impl Into<SharedString>, p: &Palette) -> Div {
         .child(text.into())
 }
 
-fn players(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> Observed<Stateful<Div>> {
+fn players(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> ObservedElement<Stateful<Div>> {
     let data: Vec<(&'static str, f64)> = match view.range {
         Range::Day => DAY.to_vec(),
         Range::Week => WEEK.to_vec(),
     };
     let now = data.last().map_or(0.0, |d| d.1);
     let peak = data.iter().fold(0.0_f64, |m, d| m.max(d.1));
+    let peak_at =
+        data.iter().position(|d| d.1 == peak).unwrap_or(0) as f32 / (data.len() - 1) as f32;
+    let text = p.text;
     let range_button = |id: &'static str, label: &'static str, range: Range| {
         let on = view.range == range;
         div()
@@ -179,7 +203,9 @@ fn players(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> Observed<Sta
             .text_size(px(13.))
             .font_weight(FontWeight::BOLD)
             .when(on, |d| d.bg(p.text).text_color(p.bg))
-            .when(!on, |d| d.text_color(p.muted))
+            .when(!on, |d| {
+                d.text_color(p.muted).hover(move |s| s.text_color(text))
+            })
             .child(label)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.range = range;
@@ -214,83 +240,153 @@ fn players(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> Observed<Sta
                 .child(muted(format!("now · peak {peak}"), p)),
         )
         .child(
-            div().flex_1().min_h_0().child(
-                AreaChart::new(data)
-                    .x(|d| d.0)
-                    .y(|d| d.1)
-                    .stroke(p.accent)
-                    .fill(p.accent.opacity(0.25))
-                    .natural()
-                    .grid(false)
-                    .tick_margin(if view.range == Range::Day { 4 } else { 1 }),
-            ),
+            div()
+                .flex_1()
+                .min_h_0()
+                .relative()
+                .child(
+                    AreaChart::new(data)
+                        .x(|d| d.0)
+                        .y(|d| d.1)
+                        .stroke(p.accent)
+                        .fill(linear_gradient(
+                            180.,
+                            linear_color_stop(p.accent.opacity(0.45), 0.),
+                            linear_color_stop(p.accent.opacity(0.), 1.),
+                        ))
+                        .natural()
+                        .grid(false)
+                        .y_padding(PEAK_Y, 0.)
+                        .tick_margin(if view.range == Range::Day { 4 } else { 1 }),
+                )
+                .child(peak_marker(peak, peak_at, p)),
         )
 }
 
-fn cpu(p: &Palette) -> Observed<Stateful<Div>> {
-    tile("cpu", p)
-        .child(heading(Some("All servers".into()), "CPU", p))
+const PEAK_Y: f32 = 40.;
+
+fn peak_marker(peak: f64, at: f32, p: &Palette) -> ObservedElement<Stateful<Div>> {
+    let label = format!("Peak {peak}");
+    div()
+        .id("peak")
+        .test_support()
+        .aria_label(label.clone())
+        .absolute()
+        .top(px(PEAK_Y - 30.))
+        .left(relative(at))
+        .ml(px(-40.))
+        .w(px(80.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(4.))
+        .child(
+            div()
+                .h(px(20.))
+                .px(px(8.))
+                .rounded_full()
+                .bg(p.text)
+                .text_color(p.bg)
+                .text_size(px(12.))
+                .font_weight(FontWeight::BOLD)
+                .flex()
+                .items_center()
+                .child(label),
+        )
+        .child(
+            div()
+                .size(px(12.))
+                .rounded_full()
+                .bg(p.accent)
+                .border_2()
+                .border_color(p.tile),
+        )
+}
+
+fn cpu(p: &Palette) -> ObservedElement<Stateful<Div>> {
+    tile("cpu", p).child(
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .gap(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .justify_between()
+                    .child(heading(Some("All servers".into()), "CPU", p))
+                    .child(big("31%")),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(draw::gauge(0.31, p)),
+            ),
+    )
+}
+
+fn uptime(p: &Palette) -> ObservedElement<Stateful<Div>> {
+    let average = UPTIME.iter().map(|d| d.1).sum::<f32>() / UPTIME.len() as f32;
+    tile("uptime", p)
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .child(heading(Some("This week".into()), "Uptime", p).flex_1())
+                .child(
+                    div()
+                        .text_size(px(28.))
+                        .font_weight(FontWeight::EXTRA_BOLD)
+                        .child(format!("{average:.1}%")),
+                ),
+        )
         .child(
             div()
                 .flex_1()
                 .min_h_0()
                 .flex()
-                .flex_col()
-                .items_center()
-                .child(draw::gauge(0.31, p).flex_1().w_full())
-                .child(
+                .gap(px(10.))
+                .children(UPTIME.iter().map(|(day, percent)| {
+                    let color = match *percent {
+                        100.0.. => p.text,
+                        99.0.. => p.accent,
+                        _ => p.warn,
+                    };
+                    let share = ((percent - 95.0) / 5.0).max(0.1);
                     div()
-                        .text_size(px(20.))
-                        .font_weight(FontWeight::EXTRA_BOLD)
-                        .child("31%"),
-                ),
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .w_full()
+                                .flex()
+                                .items_end()
+                                .justify_center()
+                                .child(
+                                    div().w(px(14.)).h(relative(share)).rounded_full().bg(color),
+                                ),
+                        )
+                        .child(div().text_size(px(11.)).text_color(p.muted).child(*day))
+                })),
         )
-}
-
-fn uptime(p: &Palette) -> Observed<Stateful<Div>> {
-    tile("uptime", p)
-        .child(heading(Some("This week".into()), "Uptime", p))
-        .child(div().flex_1().min_h_0().flex().gap(px(10.)).children(
-            UPTIME.iter().enumerate().map(|(i, (day, share))| {
-                let color = if i == UPTIME.len() - 1 {
-                    p.accent
-                } else {
-                    p.text
-                };
-                div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .w_full()
-                            .flex()
-                            .items_end()
-                            .justify_center()
-                            .child(
-                                div()
-                                    .w(px(14.))
-                                    .h(relative(*share))
-                                    .rounded_full()
-                                    .bg(color),
-                            ),
-                    )
-                    .child(div().text_size(px(11.)).text_color(p.muted).child(*day))
-            }),
-        ))
 }
 
 fn legend_dot(color: Hsla) -> Div {
     div().size(px(8.)).rounded_full().bg(color)
 }
 
-fn memory(p: &Palette) -> Observed<Stateful<Div>> {
+fn memory(p: &Palette) -> ObservedElement<Stateful<Div>> {
     let colors = [p.accent, p.text, p.muted];
     let used: f32 = MEMORY.iter().map(|m| m.1).sum();
     let total: f32 = MEMORY.iter().map(|m| m.2).sum();
+    let share = used / total * 100.0;
     tile("memory", p)
         .child(heading(
             Some(format!("{used:.1} of {total:.0} GB").into()),
@@ -304,18 +400,18 @@ fn memory(p: &Palette) -> Observed<Stateful<Div>> {
                 .flex()
                 .items_center()
                 .gap(px(14.))
-                .child(
-                    div().size(px(104.)).flex_none().child(draw::rings(
+                .child(ring_with_label(
+                    draw::donut(
                         MEMORY
                             .iter()
                             .zip(colors)
-                            .map(|(m, c)| (m.1 / m.2, c))
+                            .map(|(m, c)| (m.1 / total, c))
                             .collect(),
                         p.track,
-                        9.0,
-                        5.0,
-                    )),
-                )
+                        14.0,
+                    ),
+                    format!("{share:.0}%"),
+                ))
                 .child(
                     div()
                         .flex()
@@ -339,7 +435,26 @@ fn memory(p: &Palette) -> Observed<Stateful<Div>> {
         )
 }
 
-fn tps(p: &Palette) -> Observed<Stateful<Div>> {
+fn ring_with_label(ring: impl IntoElement, label: String) -> Div {
+    div()
+        .size(px(104.))
+        .flex_none()
+        .relative()
+        .child(ring)
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(20.))
+                .font_weight(FontWeight::EXTRA_BOLD)
+                .child(label),
+        )
+}
+
+fn tps(p: &Palette) -> ObservedElement<Stateful<Div>> {
     tile("tps", p)
         .child(heading(Some("Average".into()), "TPS", p))
         .child(
@@ -359,55 +474,54 @@ fn tps(p: &Palette) -> Observed<Stateful<Div>> {
         )
 }
 
-fn servers(p: &Palette) -> Observed<Stateful<Div>> {
+fn servers(p: &Palette) -> ObservedElement<Stateful<Div>> {
     tile("servers", p)
         .col_span(2)
         .child(heading(None, "Servers", p))
-        .child(div().flex().flex_col().children(SERVERS.iter().map(
-            |(name, kind, players, status, tone)| {
-                let color = match tone {
-                    Tone::Ok => p.ok,
-                    Tone::Warn => p.warn,
-                    Tone::Off => p.off,
-                };
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(14.))
-                    .py(px(6.))
-                    .border_t_1()
-                    .border_color(p.line)
-                    .child(div().size(px(10.)).rounded_full().bg(color))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .gap(px(6.))
-                            .text_size(px(14.))
-                            .child(div().font_weight(FontWeight::BOLD).child(*name))
-                            .child(div().text_color(p.muted).child(format!("· {kind}"))),
-                    )
-                    .child(muted(*players, p).w(px(64.)))
-                    .child(
-                        div()
-                            .w(px(88.))
-                            .py(px(4.))
-                            .rounded_full()
-                            .border_1()
-                            .border_color(p.line)
-                            .flex()
-                            .justify_center()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(color)
-                            .child(*status),
-                    )
-            },
-        )))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .children(SERVERS.iter().enumerate().map(
+                    |(i, (name, kind, players, status, tone))| {
+                        let color = match tone {
+                            Tone::Ok => p.ok,
+                            Tone::Warn => p.warn,
+                            Tone::Off => p.off,
+                        };
+                        row(format!("server-{i}"), p)
+                            .child(div().size(px(10.)).rounded_full().bg(color))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .gap(px(6.))
+                                    .text_size(px(14.))
+                                    .child(div().font_weight(FontWeight::BOLD).child(*name))
+                                    .child(div().text_color(p.muted).child(format!("· {kind}"))),
+                            )
+                            .child(muted(*players, p).w(px(64.)))
+                            .child(
+                                div()
+                                    .w(px(88.))
+                                    .py(px(2.))
+                                    .rounded_full()
+                                    .border_1()
+                                    .border_color(p.line)
+                                    .flex()
+                                    .justify_center()
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(color)
+                                    .child(*status),
+                            )
+                    },
+                )),
+        )
 }
 
-fn disk(p: &Palette) -> Observed<Stateful<Div>> {
+fn disk(p: &Palette) -> ObservedElement<Stateful<Div>> {
     tile("disk", p)
         .child(heading(Some("Per world".into()), "Disk", p))
         .child(
@@ -417,6 +531,8 @@ fn disk(p: &Palette) -> Observed<Stateful<Div>> {
                 .gap(px(6.))
                 .children(DISK.iter().enumerate().map(|(i, (name, gb))| {
                     div()
+                        .id(SharedString::from(format!("disk-{i}")))
+                        .test_support()
                         .flex()
                         .items_center()
                         .gap(px(10.))
@@ -443,7 +559,7 @@ fn disk(p: &Palette) -> Observed<Stateful<Div>> {
         )
 }
 
-fn backups(p: &Palette) -> Observed<Stateful<Div>> {
+fn backups(p: &Palette) -> ObservedElement<Stateful<Div>> {
     let stat = |value: &'static str, label: &'static str| {
         div()
             .flex()
@@ -460,24 +576,10 @@ fn backups(p: &Palette) -> Observed<Stateful<Div>> {
                 .flex()
                 .items_center()
                 .gap(px(16.))
-                .child(
-                    div()
-                        .size(px(104.))
-                        .flex_none()
-                        .relative()
-                        .child(draw::rings(vec![(0.63, p.accent)], p.track, 14.0, 0.0))
-                        .child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_size(px(20.))
-                                .font_weight(FontWeight::EXTRA_BOLD)
-                                .child("63%"),
-                        ),
-                )
+                .child(ring_with_label(
+                    draw::donut(vec![(0.63, p.accent)], p.track, 14.0),
+                    "63%".into(),
+                ))
                 .child(
                     div()
                         .flex()
@@ -491,7 +593,7 @@ fn backups(p: &Palette) -> Observed<Stateful<Div>> {
         )
 }
 
-fn activity(p: &Palette) -> Observed<Stateful<Div>> {
+fn activity(p: &Palette) -> ObservedElement<Stateful<Div>> {
     tile("activity", p)
         .col_span(2)
         .child(heading(None, "Activity", p))
@@ -499,14 +601,8 @@ fn activity(p: &Palette) -> Observed<Stateful<Div>> {
             div()
                 .flex()
                 .flex_col()
-                .children(ACTIVITY.iter().map(|(title, sub, when)| {
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(14.))
-                        .py(px(6.))
-                        .border_t_1()
-                        .border_color(p.line)
+                .children(ACTIVITY.iter().enumerate().map(|(i, (title, sub, when))| {
+                    row(format!("activity-{i}"), p)
                         .text_size(px(14.))
                         .child(div().size(px(8.)).rounded(px(2.)).bg(p.accent))
                         .child(div().font_weight(FontWeight::BOLD).child(*title))
@@ -516,7 +612,7 @@ fn activity(p: &Palette) -> Observed<Stateful<Div>> {
         )
 }
 
-fn connect(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> Observed<Stateful<Div>> {
+fn connect(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> ObservedElement<Stateful<Div>> {
     let stat = |label: &'static str, value: &'static str| {
         div()
             .flex()
@@ -559,6 +655,7 @@ fn connect(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> Observed<Sta
                         .flex()
                         .items_center()
                         .cursor_pointer()
+                        .hover(button_hover)
                         .child(if view.copied { "Copied" } else { "Copy" })
                         .on_click(cx.listener(|this, _, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(ADDRESS.into()));
@@ -602,6 +699,12 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> impl Into
                 .child(muted("3 servers · 2 running", p).text_size(px(14.)))
                 .child(
                     div()
+                        .id("create-server")
+                        .role(Role::Button)
+                        .test_support()
+                        .aria_label("Create server")
+                        .cursor_pointer()
+                        .hover(button_hover)
                         .h(px(44.))
                         .px(px(20.))
                         .rounded_full()

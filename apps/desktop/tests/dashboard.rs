@@ -97,3 +97,43 @@ fn copy_puts_server_address_on_clipboard(cx: &mut TestAppContext) {
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied.as_deref(), Some(ADDRESS));
 }
+
+#[gpui_kit::test]
+fn last_rows_fit_inside_their_tiles(cx: &mut TestAppContext) {
+    let (window, _) = open(cx);
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        for (tile, row) in [
+            ("servers", "server-2"),
+            ("disk", "disk-3"),
+            ("activity", "activity-2"),
+        ] {
+            let tile_bottom = window.find(tile).bounds().bottom();
+            let row_bottom = window.find(row).bounds().bottom();
+            assert!(row_bottom <= tile_bottom, "{row} sticks out of {tile}");
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn players_chart_marks_peak_of_selected_range(cx: &mut TestAppContext) {
+    let (window, _) = open(cx);
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("peak").label(), Some("Peak 12"));
+        window.click("range-7d", cx);
+        assert_eq!(window.find("peak").label(), Some("Peak 38"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn window_draws_its_own_title_bar(cx: &mut TestAppContext) {
+    let (window, _) = open(cx);
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("title-bar").visible());
+    })
+    .unwrap();
+}
