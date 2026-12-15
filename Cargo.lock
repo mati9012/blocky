@@ -856,6 +856,7 @@ dependencies = [
  "assert_cmd",
  "blocky-core",
  "gpui-kit",
+ "tokio",
 ]
 
 [[package]]

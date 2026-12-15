@@ -463,7 +463,7 @@ pub fn dashboard(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> Div {
                 .min_h_0()
                 .flex()
                 .gap(px(16.))
-                .child(servers("nest-servers", "Your Servers", view, 3, p).w(relative(0.42)))
+                .child(servers("nest-servers", "Your Servers", view, 3, p, cx).w(relative(0.42)))
                 .child(console(view, p, cx).flex_1()),
         )
         .child(
@@ -747,12 +747,12 @@ fn thumb(server_type: ServerType) -> Arc<Image> {
     .clone()
 }
 
-pub fn servers_page(view: &Blocky, p: &Palette) -> Div {
+pub fn servers_page(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> Div {
     div()
         .size_full()
         .px(px(20.))
         .pb(px(20.))
-        .child(servers("servers-page", "Servers", view, usize::MAX, p).size_full())
+        .child(servers("servers-page", "Servers", view, usize::MAX, p, cx).size_full())
 }
 
 fn servers(
@@ -761,6 +761,7 @@ fn servers(
     view: &Blocky,
     limit: usize,
     p: &Palette,
+    cx: &mut Context<Blocky>,
 ) -> ObservedElement<Stateful<Div>> {
     let track = p.track;
     let small = |id: String, glyph: IconName, label: &'static str| {
@@ -799,7 +800,8 @@ fn servers(
                     .text_color(white())
                     .font_weight(FontWeight::BOLD)
                     .child(Icon::new(IconName::Plus).size(px(16.)))
-                    .child("Create server"),
+                    .child("Create server")
+                    .on_click(cx.listener(|this, _, window, cx| this.open_wizard(window, cx))),
             )
     });
     panel(id, p)
@@ -1078,11 +1080,13 @@ fn quick_actions(p: &Palette, cx: &mut Context<Blocky>) -> ObservedElement<State
             .font_weight(FontWeight::SEMIBOLD)
             .child(icon(glyph, 26., p.strong))
             .child(label)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(page) = page {
+            .on_click(cx.listener(move |this, _, window, cx| match page {
+                Some(Page::Create) => this.open_wizard(window, cx),
+                Some(page) => {
                     this.page = page;
                     cx.notify();
                 }
+                None => {}
             }))
     };
     panel("quick-actions", p)
@@ -1093,7 +1097,12 @@ fn quick_actions(p: &Palette, cx: &mut Context<Blocky>) -> ObservedElement<State
                 .min_h_0()
                 .flex()
                 .gap(px(12.))
-                .child(action("qa-create", IconName::Box, "Create Server", None))
+                .child(action(
+                    "qa-create",
+                    IconName::Box,
+                    "Create Server",
+                    Some(Page::Create),
+                ))
                 .child(action(
                     "qa-upload",
                     IconName::CloudUpload,

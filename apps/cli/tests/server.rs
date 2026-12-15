@@ -54,7 +54,7 @@ fn api() -> String {
             ("/paper.jar".into(), PAPER_JAR.to_vec()),
             (
                 "/mc/game/version_manifest_v2.json".into(),
-                format!(r#"{{"versions":[{{"id":"1.21.4","url":"{base}/1.21.4.json"}},{{"id":"a1.0","url":"{base}/a1.0.json"}}]}}"#)
+                format!(r#"{{"versions":[{{"id":"26.1-pre1","type":"snapshot","url":"{base}/none.json"}},{{"id":"1.21.4","type":"release","url":"{base}/1.21.4.json"}},{{"id":"a1.0","type":"old_alpha","url":"{base}/a1.0.json"}}]}}"#)
                     .into_bytes(),
             ),
             (
@@ -62,6 +62,10 @@ fn api() -> String {
                 format!(r#"{{"downloads":{{"server":{{"url":"{base}/vanilla.jar"}}}}}}"#).into_bytes(),
             ),
             ("/a1.0.json".into(), br#"{"downloads":{}}"#.to_vec()),
+            (
+                "/v3/projects/paper".into(),
+                br#"{"versions":{"1.9":["1.9.4"],"1.21":["1.21.11","1.21.11-rc1","1.21.4","1.21"],"26.1":["26.1.2","26.1-pre1"]}}"#.to_vec(),
+            ),
             ("/vanilla.jar".into(), VANILLA_JAR.to_vec()),
         ]
     })
@@ -123,6 +127,26 @@ fn creates_paper_server_with_downloaded_jar() {
         std::fs::read_to_string(server.join("server/eula.txt")).unwrap(),
         "eula=true\n"
     );
+    assert_eq!(
+        std::fs::read_to_string(server.join("server/server.properties")).unwrap(),
+        "gamemode=survival\ndifficulty=normal\npvp=true\nwhite-list=false\nonline-mode=true\nview-distance=10\nsimulation-distance=8\nserver-port=25565\n"
+    );
+}
+
+#[test]
+fn lists_stable_versions_newest_first() {
+    let home = home("versions");
+    let api = api();
+    blocky(&home, &api)
+        .args(["versions", "--type", "paper"])
+        .assert()
+        .success()
+        .stdout("26.1.2\n1.21.11\n1.21.4\n1.21\n1.9.4\n");
+    blocky(&home, &api)
+        .args(["versions", "--type", "vanilla"])
+        .assert()
+        .success()
+        .stdout("1.21.4\n");
 }
 
 #[test]

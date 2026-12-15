@@ -22,7 +22,9 @@ fn main() {
                     ..TitleBar::window_options()
                 },
                 cx,
-                move |window, cx| cx.new(|cx| blocky_desktop::Blocky::new(&home, window, cx)),
+                move |window, cx| {
+                    cx.new(|cx| blocky_desktop::Blocky::new(&home, sources(), window, cx))
+                },
             )
             .detach();
             if smoke_test {
@@ -34,4 +36,11 @@ fn main() {
             }
             cx.activate(true);
         });
+}
+
+fn sources() -> blocky_core::servers::Sources {
+    blocky_core::servers::Sources {
+        paper: blocky_core::servers::PAPER_API.into(),
+        mojang: blocky_core::servers::MOJANG_API.into(),
+    }
 }

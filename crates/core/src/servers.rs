@@ -44,6 +44,7 @@ pub enum Error {
     Json(#[from] serde_json::Error),
 }
 
+#[derive(Debug, Clone)]
 pub struct Sources {
     pub paper: String,
     pub mojang: String,
@@ -54,6 +55,63 @@ pub struct NewServer {
     pub version: String,
     pub server_type: ServerType,
     pub memory_mb: u32,
+    pub settings: GameSettings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gamemode {
+    Survival,
+    Creative,
+    Adventure,
+    Spectator,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Difficulty {
+    Peaceful,
+    Easy,
+    Normal,
+    Hard,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameSettings {
+    pub gamemode: Gamemode,
+    pub difficulty: Difficulty,
+    pub pvp: bool,
+    pub whitelist: bool,
+    pub online_mode: bool,
+    pub view_distance: u8,
+    pub simulation_distance: u8,
+}
+
+impl Default for GameSettings {
+    fn default() -> Self {
+        Self {
+            gamemode: Gamemode::Survival,
+            difficulty: Difficulty::Normal,
+            pvp: true,
+            whitelist: false,
+            online_mode: true,
+            view_distance: 10,
+            simulation_distance: 8,
+        }
+    }
+}
+
+impl GameSettings {
+    fn properties(&self, port: u16) -> String {
+        format!(
+            "gamemode={}\ndifficulty={}\npvp={}\nwhite-list={}\nonline-mode={}\nview-distance={}\nsimulation-distance={}\nserver-port={port}\n",
+            format!("{:?}", self.gamemode).to_lowercase(),
+            format!("{:?}", self.difficulty).to_lowercase(),
+            self.pvp,
+            self.whitelist,
+            self.online_mode,
+            self.view_distance,
+            self.simulation_distance,
+        )
+    }
 }
 
 pub async fn create(
@@ -82,6 +140,11 @@ pub async fn create(
     }
     tokio::fs::write(directory.join("server").join("server.jar"), jar).await?;
     tokio::fs::write(directory.join("server").join("eula.txt"), "eula=true\n").await?;
+    tokio::fs::write(
+        directory.join("server").join("server.properties"),
+        new.settings.properties(DEFAULT_PORT),
+    )
+    .await?;
     let server = MinecraftServer {
         id: ServerId(new.name.clone()),
         name: new.name,
@@ -149,6 +212,54 @@ fn save(server: &MinecraftServer) -> Result<(), Error> {
         serde_json::to_vec_pretty(server)?,
     )?;
     Ok(())
+}
+
+pub async fn versions(sources: &Sources, server_type: ServerType) -> Result<Vec<String>, Error> {
+    let client = reqwest::Client::builder().user_agent(USER_AGENT).build()?;
+    match server_type {
+        ServerType::Paper => {
+            let url = format!("{}/v3/projects/paper", sources.paper);
+            let project: PaperProject = client
+                .get(url)
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+            let mut versions: Vec<String> = project
+                .versions
+                .into_values()
+                .flatten()
+                .filter(|version| version.chars().all(|c| c.is_ascii_digit() || c == '.'))
+                .collect();
+            versions.sort_by_cached_key(|version| {
+                std::cmp::Reverse(
+                    version
+                        .split('.')
+                        .map(|part| part.parse::<u32>().unwrap_or(0))
+                        .collect::<Vec<_>>(),
+                )
+            });
+            Ok(versions)
+        }
+        ServerType::Vanilla => {
+            let url = format!("{}/mc/game/version_manifest_v2.json", sources.mojang);
+            let manifest: Manifest = client
+                .get(url)
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+            Ok(manifest
+                .versions
+                .into_iter()
+                .filter(|entry| entry.kind == "release")
+                .map(|entry| entry.id)
+                .collect())
+        }
+        other => Err(Error::Unsupported(other)),
+    }
 }
 
 pub fn list(home: &Path) -> Result<Vec<MinecraftServer>, Error> {
@@ -249,6 +360,13 @@ struct Manifest {
 struct ManifestEntry {
     id: String,
     url: String,
+    #[serde(rename = "type", default)]
+    kind: String,
+}
+
+#[derive(Deserialize)]
+struct PaperProject {
+    versions: std::collections::HashMap<String, Vec<String>>,
 }
 
 #[derive(Deserialize)]

@@ -671,7 +671,20 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> impl Into
                         .font_weight(FontWeight::EXTRA_BOLD)
                         .child("Overview"),
                 )
-                .child(muted("3 servers · 2 running", p).text_size(px(14.)))
+                .child(
+                    muted(
+                        format!(
+                            "{} servers · {} running",
+                            view.servers.len(),
+                            view.servers
+                                .iter()
+                                .filter(|server| server.status == blocky_core::ServerStatus::Running)
+                                .count()
+                        ),
+                        p,
+                    )
+                    .text_size(px(14.)),
+                )
                 .child(
                     div()
                         .id("create-server")
@@ -688,7 +701,8 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> impl Into
                         .font_weight(FontWeight::BOLD)
                         .flex()
                         .items_center()
-                        .child("+ Create server"),
+                        .child("+ Create server")
+                        .on_click(cx.listener(|this, _, window, cx| this.open_wizard(window, cx))),
                 ),
         )
         .child(

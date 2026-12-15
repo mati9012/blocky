@@ -1,9 +1,13 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use blocky_core::servers::Sources;
 use blocky_desktop::{ADDRESS, Blocky, Look, Page, Range, Tab};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, Entity, TestAppContext, WindowHandle, base::Root, px, size};
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 const SAMPLE: [(&str, &str, &str); 3] = [
     ("survival", "paper", "running"),
@@ -25,12 +29,22 @@ fn home(test: &str, servers: &[(&str, &str, &str)]) -> PathBuf {
     home
 }
 
+fn offline() -> Sources {
+    Sources {
+        paper: "http://127.0.0.1:9".into(),
+        mojang: "http://127.0.0.1:9".into(),
+    }
+}
+
 fn open(cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<Blocky>) {
     open_look(cx, Look::Bento)
 }
 
 fn open_look(cx: &mut TestAppContext, look: Look) -> (WindowHandle<Root>, Entity<Blocky>) {
-    let home = home(&format!("sample-{look:?}"), &SAMPLE);
+    let home = home(
+        &format!("sample-{}", NEXT.fetch_add(1, Ordering::Relaxed)),
+        &SAMPLE,
+    );
     open_home(cx, look, &home)
 }
 
@@ -43,7 +57,7 @@ fn open_home(
     let mut view = None;
     let window = cx.open_window(size(px(1440.), px(960.)), |window, cx| {
         let blocky = cx.new(|cx| {
-            let mut blocky = Blocky::new(home, window, cx);
+            let mut blocky = Blocky::new(home, offline(), window, cx);
             blocky.look = look;
             blocky
         });

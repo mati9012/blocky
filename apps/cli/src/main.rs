@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use blocky_core::ServerType;
-use blocky_core::servers::{self, MOJANG_API, NewServer, PAPER_API, Sources};
+use blocky_core::servers::{self, GameSettings, MOJANG_API, NewServer, PAPER_API, Sources};
 use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
@@ -27,6 +27,11 @@ enum Command {
     },
     #[command(about = "List servers")]
     Servers,
+    #[command(about = "List Minecraft versions available for a server type, newest first")]
+    Versions {
+        #[arg(long = "type", value_enum)]
+        kind: Kind,
+    },
     #[command(about = "Run a server with its console attached; Ctrl+C stops it")]
     Start {
         name: String,
@@ -63,6 +68,15 @@ enum ServerCommand {
 enum Kind {
     Paper,
     Vanilla,
+}
+
+impl Kind {
+    fn server_type(self) -> ServerType {
+        match self {
+            Kind::Paper => ServerType::Paper,
+            Kind::Vanilla => ServerType::Vanilla,
+        }
+    }
 }
 
 fn parse_memory(text: &str) -> Result<u32, String> {
@@ -118,10 +132,7 @@ async fn run(
                     accept_eula: _,
                 },
         } => {
-            let server_type = match kind {
-                Kind::Paper => ServerType::Paper,
-                Kind::Vanilla => ServerType::Vanilla,
-            };
+            let server_type = kind.server_type();
             let server = servers::create(
                 home,
                 sources,
@@ -130,6 +141,7 @@ async fn run(
                     version: minecraft,
                     server_type,
                     memory_mb: memory,
+                    settings: GameSettings::default(),
                 },
             )
             .await?;
@@ -156,6 +168,11 @@ async fn run(
                     server.status,
                     server.memory_mb
                 );
+            }
+        }
+        Command::Versions { kind } => {
+            for version in servers::versions(sources, kind.server_type()).await? {
+                println!("{version}");
             }
         }
         Command::Start { name, java } => {

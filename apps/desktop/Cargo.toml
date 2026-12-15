@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 blocky-core = { path = "../../crates/core" }
 gpui-kit = "1.0.0"
+tokio = { version = "1.54.2", features = ["rt"] }
 
 [dev-dependencies]
 gpui-kit = { version = "1.0.0", features = ["test-support"] }

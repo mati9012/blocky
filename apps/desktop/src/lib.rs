@@ -1,10 +1,12 @@
+mod create;
 mod dashboard;
 mod draw;
 mod nest;
 
 use std::borrow::Cow;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use blocky_core::servers::Sources;
 use blocky_core::{MinecraftServer, ServerStatus};
 
 use gpui_kit::assets::IconName;
@@ -29,6 +31,7 @@ pub enum Page {
     Activity,
     Settings,
     Network,
+    Create,
 }
 
 impl Page {
@@ -55,6 +58,7 @@ impl Page {
             Page::Activity => "Activity",
             Page::Settings => "Settings",
             Page::Network => "Network",
+            Page::Create => "Create Server",
         }
     }
 
@@ -69,6 +73,7 @@ impl Page {
             Page::Activity => "nav-activity",
             Page::Settings => "nav-settings",
             Page::Network => "nav-network",
+            Page::Create => "nav-create",
         }
     }
 
@@ -83,6 +88,7 @@ impl Page {
             Page::Activity => IconName::Activity,
             Page::Settings => IconName::Settings,
             Page::Network => IconName::Globe,
+            Page::Create => IconName::Plus,
         }
     }
 }
@@ -158,12 +164,15 @@ pub struct Blocky {
     pub tab: Tab,
     pub console: Vec<SharedString>,
     pub servers: Vec<MinecraftServer>,
+    pub wizard: Option<create::Wizard>,
+    home: PathBuf,
+    sources: Sources,
     command: Entity<InputState>,
     _command_events: Subscription,
 }
 
 impl Blocky {
-    pub fn new(home: &Path, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(home: &Path, sources: Sources, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let command = cx.new(|cx| InputState::new(window, cx).placeholder("Type a command..."));
         let command_events = cx.subscribe_in(&command, window, |this, _, event, window, cx| {
             if let InputEvent::PressEnter { .. } = event {
@@ -178,6 +187,9 @@ impl Blocky {
             tab: Tab::default(),
             console: LOG.map(SharedString::from).to_vec(),
             servers: blocky_core::servers::list(home).unwrap_or_default(),
+            wizard: None,
+            home: home.to_path_buf(),
+            sources,
             command,
             _command_events: command_events,
         }
@@ -474,7 +486,8 @@ impl Render for Blocky {
                 dashboard::render(self, &p, cx).into_any_element()
             }
             Page::Dashboard => nest::dashboard(self, &p, cx).into_any_element(),
-            Page::Servers => nest::servers_page(self, &p).into_any_element(),
+            Page::Servers => nest::servers_page(self, &p, cx).into_any_element(),
+            Page::Create => create::render(self, &p, cx).into_any_element(),
             page => div()
                 .p(px(28.))
                 .text_size(px(30.))
