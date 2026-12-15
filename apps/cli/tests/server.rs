@@ -1,0 +1,214 @@
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::thread;
+
+use assert_cmd::Command;
+use predicates::str::contains;
+
+const PAPER_JAR: &[u8] = b"paper-jar";
+const VANILLA_JAR: &[u8] = b"vanilla-jar";
+
+fn fake_api(routes: impl FnOnce(&str) -> Vec<(String, Vec<u8>)>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let routes = routes(&base);
+    thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut request = String::new();
+            reader.read_line(&mut request).unwrap();
+            let path = request
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or_default()
+                .to_string();
+            let mut header = String::new();
+            while reader.read_line(&mut header).unwrap() > 2 {
+                header.clear();
+            }
+            let (status, body) = routes
+                .iter()
+                .find(|(route, _)| *route == path)
+                .map_or(("404 Not Found", &[][..]), |(_, body)| {
+                    ("200 OK", &body[..])
+                });
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(head.as_bytes()).unwrap();
+            stream.write_all(body).unwrap();
+        }
+    });
+    base
+}
+
+fn api() -> String {
+    fake_api(|base| {
+        vec![
+            (
+                "/v3/projects/paper/versions/1.21.4/builds/latest".into(),
+                format!(r#"{{"id":232,"downloads":{{"server:default":{{"url":"{base}/paper.jar"}}}}}}"#).into_bytes(),
+            ),
+            ("/paper.jar".into(), PAPER_JAR.to_vec()),
+            (
+                "/mc/game/version_manifest_v2.json".into(),
+                format!(r#"{{"versions":[{{"id":"1.21.4","url":"{base}/1.21.4.json"}},{{"id":"a1.0","url":"{base}/a1.0.json"}}]}}"#)
+                    .into_bytes(),
+            ),
+            (
+                "/1.21.4.json".into(),
+                format!(r#"{{"downloads":{{"server":{{"url":"{base}/vanilla.jar"}}}}}}"#).into_bytes(),
+            ),
+            ("/a1.0.json".into(), br#"{"downloads":{}}"#.to_vec()),
+            ("/vanilla.jar".into(), VANILLA_JAR.to_vec()),
+        ]
+    })
+}
+
+fn home(test: &str) -> PathBuf {
+    let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(test);
+    let _ = std::fs::remove_dir_all(&home);
+    home
+}
+
+fn blocky(home: &PathBuf, api: &str) -> Command {
+    let mut command = Command::cargo_bin("blocky").unwrap();
+    command
+        .arg("--home")
+        .arg(home)
+        .args(["--paper-api", api, "--mojang-api", api]);
+    command
+}
+
+fn create(
+    home: &PathBuf,
+    api: &str,
+    name: &str,
+    kind: &str,
+    version: &str,
+    memory: &str,
+) -> Command {
+    let mut command = blocky(home, api);
+    command.args([
+        "server",
+        "create",
+        "--name",
+        name,
+        "--minecraft",
+        version,
+        "--type",
+        kind,
+        "--memory",
+        memory,
+    ]);
+    command
+}
+
+#[test]
+fn creates_paper_server_with_downloaded_jar() {
+    let home = home("paper");
+    let api = api();
+    create(&home, &api, "survival", "paper", "1.21.4", "4G")
+        .assert()
+        .success()
+        .stdout(contains("Created survival (Paper 1.21.4, 4096 MB)"));
+    let server = home.join("servers/survival");
+    assert_eq!(
+        std::fs::read(server.join("server/server.jar")).unwrap(),
+        PAPER_JAR
+    );
+    assert!(server.join("backups").is_dir());
+    assert!(server.join("logs").is_dir());
+    let metadata = std::fs::read_to_string(server.join("metadata.json")).unwrap();
+    assert!(metadata.contains(r#""server_type": "paper""#));
+    assert!(metadata.contains(r#""memory_mb": 4096"#));
+    assert!(metadata.contains(r#""status": "stopped""#));
+}
+
+#[test]
+fn creates_vanilla_server_from_mojang_manifest() {
+    let home = home("vanilla");
+    let api = api();
+    create(&home, &api, "classic", "vanilla", "1.21.4", "512M")
+        .assert()
+        .success()
+        .stdout(contains("Created classic (Vanilla 1.21.4, 512 MB)"));
+    assert_eq!(
+        std::fs::read(home.join("servers/classic/server/server.jar")).unwrap(),
+        VANILLA_JAR
+    );
+}
+
+#[test]
+fn lists_created_servers() {
+    let home = home("list");
+    let api = api();
+    blocky(&home, &api)
+        .arg("servers")
+        .assert()
+        .success()
+        .stdout(contains("No servers yet"));
+    create(&home, &api, "survival", "paper", "1.21.4", "4G")
+        .assert()
+        .success();
+    create(&home, &api, "classic", "vanilla", "1.21.4", "1G")
+        .assert()
+        .success();
+    blocky(&home, &api)
+        .arg("servers")
+        .assert()
+        .success()
+        .stdout("classic\tVanilla\t1.21.4\tStopped\t1024 MB\nsurvival\tPaper\t1.21.4\tStopped\t4096 MB\n");
+}
+
+#[test]
+fn rejects_unknown_versions_without_leaving_files() {
+    let home = home("unknown");
+    let api = api();
+    create(&home, &api, "future", "paper", "9.9.9", "2G")
+        .assert()
+        .failure()
+        .stderr(contains("Paper 9.9.9 is not available"));
+    create(&home, &api, "future", "vanilla", "9.9.9", "2G")
+        .assert()
+        .failure()
+        .stderr(contains("Vanilla 9.9.9 is not available"));
+    create(&home, &api, "alpha", "vanilla", "a1.0", "2G")
+        .assert()
+        .failure()
+        .stderr(contains("Vanilla a1.0 is not available"));
+    assert!(!home.join("servers").exists());
+}
+
+#[test]
+fn rejects_duplicate_and_unsafe_names() {
+    let home = home("names");
+    let api = api();
+    create(&home, &api, "survival", "paper", "1.21.4", "4G")
+        .assert()
+        .success();
+    create(&home, &api, "survival", "vanilla", "1.21.4", "4G")
+        .assert()
+        .failure()
+        .stderr(contains("server survival already exists"));
+    create(&home, &api, "../escape", "paper", "1.21.4", "4G")
+        .assert()
+        .failure()
+        .stderr(contains("server name must use only"));
+    assert!(!home.join("escape").exists());
+}
+
+#[test]
+fn rejects_invalid_memory() {
+    let home = home("memory");
+    let api = api();
+    for memory in ["lots", "0G", "9999999G"] {
+        create(&home, &api, "survival", "paper", "1.21.4", memory)
+            .assert()
+            .failure()
+            .code(2)
+            .stderr(contains("expected an amount like 4G or 512M"));
+    }
+}

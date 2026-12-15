@@ -10,7 +10,9 @@ name = "blocky"
 path = "src/main.rs"
 
 [dependencies]
+blocky-core = { path = "../../crates/core" }
 clap = { version = "4.6.10", features = ["derive"] }
+tokio = { version = "1.54.2", features = ["rt", "macros"] }
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
