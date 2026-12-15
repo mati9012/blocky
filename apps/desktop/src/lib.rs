@@ -1,13 +1,15 @@
 mod dashboard;
 mod draw;
+mod nest;
 
 use std::borrow::Cow;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme, Icon, Theme, ThemeMode, TitleBar};
 use gpui_kit::{
-    App, Context, FontWeight, Hsla, IntoElement, ParentElement, Render, Role, Styled,
-    TestSupportExt, Window, div, prelude::*, px, rgb,
+    App, Context, Entity, FontWeight, Hsla, IntoElement, ParentElement, Render, Role, SharedString,
+    Styled, Subscription, TestSupportExt, Window, div, prelude::*, px, rgb,
 };
 
 pub use dashboard::ADDRESS;
@@ -67,7 +69,7 @@ impl Page {
         }
     }
 
-    fn icon(self) -> IconName {
+    pub fn icon(self) -> IconName {
         match self {
             Page::Dashboard => IconName::House,
             Page::Servers => IconName::Server,
@@ -89,11 +91,104 @@ pub enum Range {
     Week,
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Look {
+    Bento,
+    #[default]
+    Nest,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Tab {
+    #[default]
+    Console,
+    Files,
+    Plugins,
+    Settings,
+    Backups,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 5] = [
+        Tab::Console,
+        Tab::Files,
+        Tab::Plugins,
+        Tab::Settings,
+        Tab::Backups,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Tab::Console => "Console",
+            Tab::Files => "Files",
+            Tab::Plugins => "Plugins",
+            Tab::Settings => "Settings",
+            Tab::Backups => "Backups",
+        }
+    }
+
+    pub fn tab_id(self) -> &'static str {
+        match self {
+            Tab::Console => "tab-console",
+            Tab::Files => "tab-files",
+            Tab::Plugins => "tab-plugins",
+            Tab::Settings => "tab-settings",
+            Tab::Backups => "tab-backups",
+        }
+    }
+}
+
+const LOG: [&str; 6] = [
+    "[21:47:12] [Server thread/INFO]: Starting minecraft server version 1.21.4",
+    "[21:47:13] [Server thread/INFO]: Loading properties",
+    "[21:47:14] [Server thread/INFO]: Default game type: SURVIVAL",
+    "[21:48:01] [Server thread/INFO]: Done (2.341s)! For help, type \"help\"",
+    "[21:48:15] [Server thread/INFO]: Steve joined the game",
+    "[21:48:17] [Server thread/INFO]: Alex joined the game",
+];
+
 pub struct Blocky {
     pub page: Page,
     pub range: Range,
     pub copied: bool,
+    pub look: Look,
+    pub tab: Tab,
+    pub console: Vec<SharedString>,
+    command: Entity<InputState>,
+    _command_events: Subscription,
+}
+
+impl Blocky {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let command = cx.new(|cx| InputState::new(window, cx).placeholder("Type a command..."));
+        let command_events = cx.subscribe_in(&command, window, |this, _, event, window, cx| {
+            if let InputEvent::PressEnter { .. } = event {
+                this.send_command(window, cx);
+            }
+        });
+        Self {
+            page: Page::default(),
+            range: Range::default(),
+            copied: false,
+            look: Look::default(),
+            tab: Tab::default(),
+            console: LOG.map(SharedString::from).to_vec(),
+            command,
+            _command_events: command_events,
+        }
+    }
+
+    pub fn send_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.command.read(cx).value();
+        let typed = typed.trim();
+        if typed.is_empty() {
+            return;
+        }
+        self.console.push(format!("> {typed}").into());
+        self.command
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        cx.notify();
+    }
 }
 
 const FONT: &str = "Manrope";
@@ -125,8 +220,41 @@ pub struct Palette {
     pub off: Hsla,
 }
 
-pub fn palette(dark: bool) -> Palette {
+pub fn palette(look: Look, dark: bool) -> Palette {
     let c = |hex: u32| Hsla::from(rgb(hex));
+    match (look, dark) {
+        (Look::Nest, true) => Palette {
+            bg: c(0x0C0A18),
+            tile: c(0x151227),
+            line: c(0x272244),
+            text: c(0xF4F2FF),
+            muted: c(0x9A93B8),
+            accent: c(0x7C3AED),
+            strong: c(0xA78BFA),
+            track: c(0x221D3B),
+            ok: c(0x22C55E),
+            warn: c(0xF5B83D),
+            off: c(0x8E89A6),
+        },
+        (Look::Nest, false) => Palette {
+            bg: c(0xF5F3FC),
+            tile: c(0xFFFFFF),
+            line: c(0xE6E1F5),
+            text: c(0x16122B),
+            muted: c(0x66607F),
+            accent: c(0x6D28D9),
+            strong: c(0x7C3AED),
+            track: c(0xEEEAF9),
+            ok: c(0x15803D),
+            warn: c(0xB45309),
+            off: c(0x6E6A80),
+        },
+        (Look::Bento, true) => bento(c, true),
+        (Look::Bento, false) => bento(c, false),
+    }
+}
+
+fn bento(c: impl Fn(u32) -> Hsla, dark: bool) -> Palette {
     if dark {
         Palette {
             bg: c(0x0B0B0D),
@@ -159,6 +287,112 @@ pub fn palette(dark: bool) -> Palette {
 }
 
 impl Blocky {
+    fn settings(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let (text, bg, muted, track) = (p.text, p.bg, p.muted, p.track);
+        let option = |id: &'static str, label: &'static str, look: Look| {
+            let on = self.look == look;
+            div()
+                .id(id)
+                .role(Role::Button)
+                .test_support()
+                .aria_label(label)
+                .h(px(36.))
+                .px(px(18.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .font_weight(FontWeight::BOLD)
+                .when(on, |d| d.bg(text).text_color(bg))
+                .when(!on, |d| {
+                    d.text_color(muted).hover(move |s| s.text_color(text))
+                })
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.look = look;
+                    cx.notify();
+                }))
+        };
+        div()
+            .p(px(28.))
+            .flex()
+            .flex_col()
+            .gap(px(20.))
+            .child(
+                div()
+                    .text_size(px(30.))
+                    .font_weight(FontWeight::EXTRA_BOLD)
+                    .child("Settings"),
+            )
+            .child(
+                div()
+                    .max_w(px(560.))
+                    .p(px(20.))
+                    .rounded(px(20.))
+                    .bg(p.tile)
+                    .border_1()
+                    .border_color(p.line)
+                    .flex()
+                    .items_center()
+                    .gap(px(16.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(div().font_weight(FontWeight::BOLD).child("Look"))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .text_color(muted)
+                                    .child("How the dashboard is laid out"),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .p(px(4.))
+                            .rounded_full()
+                            .bg(track)
+                            .child(option("look-bento", "Bento", Look::Bento))
+                            .child(option("look-nest", "Nest", Look::Nest)),
+                    ),
+            )
+    }
+
+    fn theme_toggle(&self, p: &Palette, dark: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let track = p.track;
+        div()
+            .id("theme-toggle")
+            .role(Role::Button)
+            .test_support()
+            .aria_label(if dark {
+                "Switch to light theme"
+            } else {
+                "Switch to dark theme"
+            })
+            .size(px(40.))
+            .rounded_full()
+            .border_1()
+            .border_color(p.line)
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(move |s| s.bg(track))
+            .child(Icon::new(if dark { IconName::Sun } else { IconName::Moon }).size(px(18.)))
+            .on_click(cx.listener(move |_, _, window, cx| {
+                let mode = if dark {
+                    ThemeMode::Light
+                } else {
+                    ThemeMode::Dark
+                };
+                Theme::change(mode, Some(window), cx);
+                cx.notify();
+            }))
+    }
+
     fn rail(&self, p: &Palette, dark: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let (text, bg, muted, track) = (p.text, p.bg, p.muted, p.track);
         div()
@@ -197,53 +431,35 @@ impl Blocky {
                     }))
             }))
             .child(div().flex_1())
-            .child(
-                div()
-                    .id("theme-toggle")
-                    .role(Role::Button)
-                    .test_support()
-                    .aria_label(if dark {
-                        "Switch to light theme"
-                    } else {
-                        "Switch to dark theme"
-                    })
-                    .size(px(44.))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(p.line)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(track))
-                    .child(
-                        Icon::new(if dark { IconName::Sun } else { IconName::Moon }).size(px(20.)),
-                    )
-                    .on_click(cx.listener(move |_, _, window, cx| {
-                        let mode = if dark {
-                            ThemeMode::Light
-                        } else {
-                            ThemeMode::Dark
-                        };
-                        Theme::change(mode, Some(window), cx);
-                        cx.notify();
-                    })),
-            )
+            .child(self.theme_toggle(p, dark, cx))
     }
 }
 
 impl Render for Blocky {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = cx.theme().is_dark();
-        let p = palette(dark);
+        let p = palette(self.look, dark);
         let content = match self.page {
-            Page::Dashboard => dashboard::render(self, &p, cx).into_any_element(),
+            Page::Settings => self.settings(&p, cx).into_any_element(),
+            Page::Dashboard if self.look == Look::Bento => {
+                dashboard::render(self, &p, cx).into_any_element()
+            }
+            Page::Dashboard => nest::dashboard(self, &p, cx).into_any_element(),
             page => div()
                 .p(px(28.))
                 .text_size(px(30.))
                 .font_weight(FontWeight::EXTRA_BOLD)
                 .child(page.title())
                 .into_any_element(),
+        };
+        let body = match self.look {
+            Look::Bento => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .child(self.rail(&p, dark, cx))
+                .child(content),
+            Look::Nest => nest::shell(self, &p, dark, content, cx),
         };
         div()
             .size_full()
@@ -253,13 +469,6 @@ impl Render for Blocky {
             .text_color(p.text)
             .font_family(FONT)
             .child(TitleBar::new().bg(p.bg).border_color(p.bg))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .child(self.rail(&p, dark, cx))
-                    .child(content),
-            )
+            .child(body)
     }
 }

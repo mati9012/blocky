@@ -20,7 +20,7 @@ fn main() {
                     ..TitleBar::window_options()
                 },
                 cx,
-                |_, cx| cx.new(|_| blocky_desktop::Blocky::default()),
+                |window, cx| cx.new(|cx| blocky_desktop::Blocky::new(window, cx)),
             )
             .detach();
             if smoke_test {

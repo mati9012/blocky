@@ -36,7 +36,7 @@ cargo test
 ```text
 crates/core   modele domenowe i trait ServerRuntime
 apps/cli      binarny `blocky`
-apps/desktop  aplikacja desktop `blocky-desktop` (gpui-kit 1.0, wygląd: bento)
+apps/desktop  aplikacja desktop `blocky-desktop` (gpui-kit 1.0, wygląd Nest lub Bento, przełączany w Settings)
 docs/spec.md  specyfikacja produktu
 ```
 
