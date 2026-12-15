@@ -27,6 +27,15 @@ enum Command {
     },
     #[command(about = "List servers")]
     Servers,
+    #[command(about = "Run a server with its console attached; Ctrl+C stops it")]
+    Start {
+        name: String,
+        #[arg(
+            long,
+            help = "Java executable [default: $JAVA_HOME/bin/java, then java]"
+        )]
+        java: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -41,6 +50,12 @@ enum ServerCommand {
         kind: Kind,
         #[arg(long, value_parser = parse_memory, help = "Memory, e.g. 4G or 512M")]
         memory: u32,
+        #[arg(
+            long,
+            required = true,
+            help = "Accept the Minecraft EULA: https://aka.ms/MinecraftEULA"
+        )]
+        accept_eula: bool,
     },
 }
 
@@ -100,6 +115,7 @@ async fn run(
                     minecraft,
                     kind,
                     memory,
+                    accept_eula: _,
                 },
         } => {
             let server_type = match kind {
@@ -141,6 +157,10 @@ async fn run(
                     server.memory_mb
                 );
             }
+        }
+        Command::Start { name, java } => {
+            servers::start(home, &name, &blocky_core::java::find(java)).await?;
+            println!("Stopped {name}");
         }
     }
     Ok(())

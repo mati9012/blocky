@@ -1,6 +1,6 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread;
 
 use assert_cmd::Command;
@@ -73,7 +73,7 @@ fn home(test: &str) -> PathBuf {
     home
 }
 
-fn blocky(home: &PathBuf, api: &str) -> Command {
+fn blocky(home: &Path, api: &str) -> Command {
     let mut command = Command::cargo_bin("blocky").unwrap();
     command
         .arg("--home")
@@ -82,14 +82,7 @@ fn blocky(home: &PathBuf, api: &str) -> Command {
     command
 }
 
-fn create(
-    home: &PathBuf,
-    api: &str,
-    name: &str,
-    kind: &str,
-    version: &str,
-    memory: &str,
-) -> Command {
+fn create(home: &Path, api: &str, name: &str, kind: &str, version: &str, memory: &str) -> Command {
     let mut command = blocky(home, api);
     command.args([
         "server",
@@ -102,6 +95,7 @@ fn create(
         kind,
         "--memory",
         memory,
+        "--accept-eula",
     ]);
     command
 }
@@ -125,6 +119,31 @@ fn creates_paper_server_with_downloaded_jar() {
     assert!(metadata.contains(r#""server_type": "paper""#));
     assert!(metadata.contains(r#""memory_mb": 4096"#));
     assert!(metadata.contains(r#""status": "stopped""#));
+    assert_eq!(
+        std::fs::read_to_string(server.join("server/eula.txt")).unwrap(),
+        "eula=true\n"
+    );
+}
+
+#[test]
+fn create_requires_accepting_the_eula() {
+    let home = home("eula");
+    let api = api();
+    blocky(&home, &api)
+        .args([
+            "server",
+            "create",
+            "--name",
+            "survival",
+            "--minecraft",
+            "1.21.4",
+        ])
+        .args(["--type", "paper", "--memory", "4G"])
+        .assert()
+        .failure()
+        .code(2)
+        .stderr(contains("--accept-eula"));
+    assert!(!home.join("servers").exists());
 }
 
 #[test]
@@ -211,4 +230,102 @@ fn rejects_invalid_memory() {
             .code(2)
             .stderr(contains("expected an amount like 4G or 512M"));
     }
+}
+
+fn fake_java() -> PathBuf {
+    let blocky = assert_cmd::cargo::cargo_bin("blocky");
+    blocky
+        .parent()
+        .unwrap()
+        .join("examples")
+        .join(format!("fake_java{}", std::env::consts::EXE_SUFFIX))
+}
+
+fn start(home: &Path, api: &str, name: &str) -> Command {
+    let mut command = blocky(home, api);
+    command.args(["start", name, "--java"]).arg(fake_java());
+    command
+}
+
+fn status(home: &Path, name: &str) -> String {
+    let metadata = home.join("servers").join(name).join("metadata.json");
+    let text = std::fs::read_to_string(metadata).unwrap();
+    text.split(r#""status": ""#)
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn starts_server_with_attached_console_until_stop() {
+    let home = home("start");
+    let api = api();
+    create(&home, &api, "survival", "paper", "1.21.4", "4G")
+        .assert()
+        .success();
+    start(&home, &api, "survival")
+        .write_stdin("say hi\nstop\n")
+        .assert()
+        .success()
+        .stdout(contains("args: -Xmx4096M -jar server.jar nogui"))
+        .stdout(contains("eula: eula=true"))
+        .stdout(contains("command: say hi"))
+        .stdout(contains("Stopping the server"))
+        .stdout(contains("Stopped survival"));
+    assert_eq!(status(&home, "survival"), "stopped");
+}
+
+#[test]
+fn marks_crashed_server() {
+    let home = home("crash");
+    let api = api();
+    create(&home, &api, "survival", "paper", "1.21.4", "4G")
+        .assert()
+        .success();
+    start(&home, &api, "survival")
+        .write_stdin("crash\n")
+        .assert()
+        .failure()
+        .stderr(contains("server survival crashed"));
+    assert_eq!(status(&home, "survival"), "crashed");
+    blocky(&home, &api)
+        .arg("servers")
+        .assert()
+        .stdout(contains("survival\tPaper\t1.21.4\tCrashed"));
+}
+
+#[test]
+fn refuses_too_old_java() {
+    let home = home("old-java");
+    let api = api();
+    create(&home, &api, "survival", "paper", "1.21.4", "4G")
+        .assert()
+        .success();
+    start(&home, &api, "survival")
+        .env("FAKE_JAVA_VERSION", "1.8.0_381")
+        .assert()
+        .failure()
+        .stderr(contains("Minecraft 1.21.4 needs Java 21, found Java 8"));
+    assert_eq!(status(&home, "survival"), "stopped");
+}
+
+#[test]
+fn reports_missing_server_and_java() {
+    let home = home("missing");
+    let api = api();
+    start(&home, &api, "nope")
+        .assert()
+        .failure()
+        .stderr(contains("server nope not found"));
+    create(&home, &api, "survival", "paper", "1.21.4", "4G")
+        .assert()
+        .success();
+    blocky(&home, &api)
+        .args(["start", "survival", "--java", "/no/such/java"])
+        .assert()
+        .failure()
+        .stderr(contains("Java not found at /no/such/java"));
 }

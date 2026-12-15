@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::process::Stdio;
 
 use serde::Deserialize;
 
@@ -23,6 +24,18 @@ pub enum Error {
     NotAvailable(ServerType, String),
     #[error("{0:?} servers are not supported yet")]
     Unsupported(ServerType),
+    #[error("server {0} not found")]
+    NotFound(String),
+    #[error("Java not found at {0}; install Java or pass --java")]
+    JavaNotFound(std::path::PathBuf),
+    #[error("Minecraft {minecraft} needs Java {needed}, found Java {found}")]
+    JavaTooOld {
+        minecraft: String,
+        needed: u32,
+        found: u32,
+    },
+    #[error("server {0} crashed ({1})")]
+    Crashed(String, std::process::ExitStatus),
     #[error(transparent)]
     Http(#[from] reqwest::Error),
     #[error(transparent)]
@@ -68,6 +81,7 @@ pub async fn create(
         tokio::fs::create_dir_all(directory.join(folder)).await?;
     }
     tokio::fs::write(directory.join("server").join("server.jar"), jar).await?;
+    tokio::fs::write(directory.join("server").join("eula.txt"), "eula=true\n").await?;
     let server = MinecraftServer {
         id: ServerId(new.name.clone()),
         name: new.name,
@@ -79,12 +93,62 @@ pub async fn create(
         port: DEFAULT_PORT,
         directory: directory.clone(),
     };
-    tokio::fs::write(
-        directory.join("metadata.json"),
-        serde_json::to_vec_pretty(&server)?,
-    )
-    .await?;
+    save(&server)?;
     Ok(server)
+}
+
+pub async fn start(home: &Path, name: &str, java: &Path) -> Result<(), Error> {
+    let mut server = load(home, name)?;
+    let found = crate::java::version(java)?;
+    let needed = crate::java::required(&server.version);
+    if found < needed {
+        return Err(Error::JavaTooOld {
+            minecraft: server.version,
+            needed,
+            found,
+        });
+    }
+    let mut child = tokio::process::Command::new(java)
+        .arg(format!("-Xmx{}M", server.memory_mb))
+        .args(["-jar", "server.jar", "nogui"])
+        .current_dir(server.directory.join("server"))
+        .stdin(Stdio::inherit())
+        .spawn()?;
+    server.status = ServerStatus::Running;
+    save(&server)?;
+    let status = loop {
+        tokio::select! {
+            status = child.wait() => break status?,
+            _ = tokio::signal::ctrl_c() => {}
+        }
+    };
+    server.status = if status.success() {
+        ServerStatus::Stopped
+    } else {
+        ServerStatus::Crashed
+    };
+    save(&server)?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(Error::Crashed(server.name, status))
+    }
+}
+
+fn load(home: &Path, name: &str) -> Result<MinecraftServer, Error> {
+    let metadata = home.join("servers").join(name).join("metadata.json");
+    if !valid_name(name) || !metadata.exists() {
+        return Err(Error::NotFound(name.to_string()));
+    }
+    Ok(serde_json::from_slice(&std::fs::read(metadata)?)?)
+}
+
+fn save(server: &MinecraftServer) -> Result<(), Error> {
+    std::fs::write(
+        server.directory.join("metadata.json"),
+        serde_json::to_vec_pretty(server)?,
+    )?;
+    Ok(())
 }
 
 pub fn list(home: &Path) -> Result<Vec<MinecraftServer>, Error> {
