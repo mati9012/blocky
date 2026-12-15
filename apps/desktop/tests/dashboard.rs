@@ -252,13 +252,15 @@ fn console_command_is_appended_to_log(cx: &mut TestAppContext) {
         window.click("console-input", cx);
         window.input("say hi", cx);
         window.click("console-send", cx);
-        assert_eq!(
-            view.read(cx).console.last().map(|line| line.as_ref()),
-            Some("> say hi")
-        );
-        let lines = view.read(cx).console.len();
+        let log = |cx: &gpui_kit::App| {
+            view.read(cx)
+                .log()
+                .map(|line| line.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(log(cx), ["! Server is not running"]);
         window.click("console-send", cx);
-        assert_eq!(view.read(cx).console.len(), lines);
+        assert_eq!(log(cx).len(), 1);
     })
     .unwrap();
 }

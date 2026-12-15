@@ -4,7 +4,11 @@ mod draw;
 mod nest;
 
 use std::borrow::Cow;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use blocky_core::process::ServerProcess;
 
 use blocky_core::servers::Sources;
 use blocky_core::{MinecraftServer, ServerStatus};
@@ -14,7 +18,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme, Icon, Theme, ThemeMode, TitleBar};
 use gpui_kit::{
     App, Context, Entity, FontWeight, Hsla, IntoElement, ParentElement, Render, Role, SharedString,
-    Styled, Subscription, TestSupportExt, Window, div, prelude::*, px, rgb,
+    Styled, Subscription, Task, TestSupportExt, Window, div, prelude::*, px, rgb,
 };
 
 pub use dashboard::ADDRESS;
@@ -147,14 +151,9 @@ impl Tab {
     }
 }
 
-const LOG: [&str; 6] = [
-    "[21:47:12] [Server thread/INFO]: Starting minecraft server version 1.21.4",
-    "[21:47:13] [Server thread/INFO]: Loading properties",
-    "[21:47:14] [Server thread/INFO]: Default game type: SURVIVAL",
-    "[21:48:01] [Server thread/INFO]: Done (2.341s)! For help, type \"help\"",
-    "[21:48:15] [Server thread/INFO]: Steve joined the game",
-    "[21:48:17] [Server thread/INFO]: Alex joined the game",
-];
+const LOG_LINES: usize = 1000;
+const POLL: Duration = Duration::from_millis(100);
+const QUIT_PATIENCE: Duration = Duration::from_secs(30);
 
 pub struct Blocky {
     pub page: Page,
@@ -162,8 +161,13 @@ pub struct Blocky {
     pub copied: bool,
     pub look: Look,
     pub tab: Tab,
-    pub console: Vec<SharedString>,
     pub servers: Vec<MinecraftServer>,
+    pub selected: Option<String>,
+    pub java: PathBuf,
+    logs: HashMap<String, VecDeque<SharedString>>,
+    processes: HashMap<String, ServerProcess>,
+    _poll: Task<()>,
+    _quit: Subscription,
     pub wizard: Option<create::Wizard>,
     home: PathBuf,
     sources: Sources,
@@ -185,7 +189,30 @@ impl Blocky {
             copied: false,
             look: Look::default(),
             tab: Tab::default(),
-            console: LOG.map(SharedString::from).to_vec(),
+            selected: None,
+            java: blocky_core::java::find(None),
+            logs: HashMap::new(),
+            processes: HashMap::new(),
+            _poll: cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(POLL).await;
+                    if this.update(cx, |this, cx| this.poll(cx)).is_err() {
+                        break;
+                    }
+                }
+            }),
+            _quit: cx.on_app_quit(|this, _| {
+                let processes: Vec<ServerProcess> =
+                    this.processes.drain().map(|(_, process)| process).collect();
+                let stopping: Vec<_> = processes
+                    .into_iter()
+                    .map(|process| std::thread::spawn(move || process.shut_down(QUIT_PATIENCE)))
+                    .collect();
+                for handle in stopping {
+                    let _ = handle.join();
+                }
+                async {}
+            }),
             servers: blocky_core::servers::list(home).unwrap_or_default(),
             wizard: None,
             home: home.to_path_buf(),
@@ -197,14 +224,99 @@ impl Blocky {
 
     pub fn send_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.command.read(cx).value();
-        let typed = typed.trim();
+        let typed = typed.trim().to_string();
+        let Some(name) = self.selected_server().map(|server| server.name.clone()) else {
+            return;
+        };
         if typed.is_empty() {
             return;
         }
-        self.console.push(format!("> {typed}").into());
+        let sent = match self.processes.get_mut(&name) {
+            Some(process) => process
+                .send(&typed)
+                .map(|()| format!("> {typed}"))
+                .unwrap_or_else(|error| format!("! {error}")),
+            None => "! Server is not running".to_string(),
+        };
+        self.push_log(&name, sent);
         self.command
             .update(cx, |input, cx| input.set_value("", window, cx));
         cx.notify();
+    }
+
+    pub fn selected_server(&self) -> Option<&MinecraftServer> {
+        self.selected
+            .as_ref()
+            .and_then(|name| self.servers.iter().find(|server| &server.name == name))
+            .or(self.servers.first())
+    }
+
+    pub fn log(&self) -> impl Iterator<Item = &SharedString> {
+        self.selected_server()
+            .and_then(|server| self.logs.get(&server.name))
+            .into_iter()
+            .flatten()
+    }
+
+    pub fn select(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.selected = Some(name.to_string());
+        cx.notify();
+    }
+
+    pub fn toggle_power(&mut self, name: &str, cx: &mut Context<Self>) {
+        let result = match self.processes.get_mut(name) {
+            Some(process) if process.status() == ServerStatus::Stopping => {
+                process.kill().map_err(Into::into)
+            }
+            Some(process) => process.stop(),
+            None => blocky_core::process::launch(&self.home, name, &self.java).map(|process| {
+                self.logs.remove(name);
+                self.processes.insert(name.to_string(), process);
+            }),
+        };
+        if let Err(error) = result {
+            self.push_log(name, format!("! {error}"));
+        }
+        self.poll(cx);
+        cx.notify();
+    }
+
+    fn poll(&mut self, cx: &mut Context<Self>) {
+        let mut changed = false;
+        let mut updates = Vec::new();
+        for (name, process) in &mut self.processes {
+            let lines = process.read_lines().unwrap_or_default();
+            let exited = process.exited().ok().flatten();
+            updates.push((name.clone(), lines, process.status(), exited.is_some()));
+        }
+        for (name, lines, status, exited) in updates {
+            changed |= !lines.is_empty() || exited;
+            for line in lines {
+                self.push_log(&name, line);
+            }
+            if let Some(server) = self.servers.iter_mut().find(|server| server.name == name) {
+                changed |= server.status != status;
+                server.status = status;
+            }
+            if exited {
+                self.processes.remove(&name);
+            }
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
+    fn push_log(&mut self, name: &str, line: impl Into<SharedString>) {
+        let log = self.logs.entry(name.to_string()).or_default();
+        log.push_back(line.into());
+        while log.len() > LOG_LINES {
+            log.pop_front();
+        }
+    }
+
+    pub fn is_running(&self, name: &str) -> bool {
+        self.processes.contains_key(name)
     }
 }
 

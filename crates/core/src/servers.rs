@@ -161,16 +161,7 @@ pub async fn create(
 }
 
 pub async fn start(home: &Path, name: &str, java: &Path) -> Result<(), Error> {
-    let mut server = load(home, name)?;
-    let found = crate::java::version(java)?;
-    let needed = crate::java::required(&server.version);
-    if found < needed {
-        return Err(Error::JavaTooOld {
-            minecraft: server.version,
-            needed,
-            found,
-        });
-    }
+    let mut server = prepare(home, name, java)?;
     let mut child = tokio::process::Command::new(java)
         .arg(format!("-Xmx{}M", server.memory_mb))
         .args(["-jar", "server.jar", "nogui"])
@@ -198,6 +189,20 @@ pub async fn start(home: &Path, name: &str, java: &Path) -> Result<(), Error> {
     }
 }
 
+pub(crate) fn prepare(home: &Path, name: &str, java: &Path) -> Result<MinecraftServer, Error> {
+    let server = load(home, name)?;
+    let found = crate::java::version(java)?;
+    let needed = crate::java::required(&server.version);
+    if found < needed {
+        return Err(Error::JavaTooOld {
+            minecraft: server.version,
+            needed,
+            found,
+        });
+    }
+    Ok(server)
+}
+
 fn load(home: &Path, name: &str) -> Result<MinecraftServer, Error> {
     let metadata = home.join("servers").join(name).join("metadata.json");
     if !valid_name(name) || !metadata.exists() {
@@ -206,7 +211,7 @@ fn load(home: &Path, name: &str) -> Result<MinecraftServer, Error> {
     Ok(serde_json::from_slice(&std::fs::read(metadata)?)?)
 }
 
-fn save(server: &MinecraftServer) -> Result<(), Error> {
+pub(crate) fn save(server: &MinecraftServer) -> Result<(), Error> {
     std::fs::write(
         server.directory.join("metadata.json"),
         serde_json::to_vec_pretty(server)?,

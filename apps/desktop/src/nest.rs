@@ -12,7 +12,7 @@ use gpui_kit::{
     linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, white,
 };
 
-use blocky_core::ServerType;
+use blocky_core::{MinecraftServer, ServerStatus, ServerType};
 
 use crate::{Blocky, Page, Palette, Tab, draw, server_kind, server_memory, server_status};
 
@@ -506,7 +506,7 @@ fn hero(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> ObservedElement
                     .child(div().font_weight(FontWeight::BOLD).child(value)),
             )
     };
-    let first = view.servers.first();
+    let first = view.selected_server();
     let (name, subtitle) = match first {
         Some(server) => (
             server.name.clone(),
@@ -614,6 +614,13 @@ fn hero(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> ObservedElement
                                     cx.notify();
                                 })),
                         )
+                        .children(first.map(|server| {
+                            let (label, glyph) = power(view, server);
+                            let target = server.name.clone();
+                            action("hero-power", label, glyph).on_click(
+                                cx.listener(move |this, _, _, cx| this.toggle_power(&target, cx)),
+                            )
+                        }))
                         .child(action("hero-manage", "Manage", IconName::Settings))
                         .child(
                             action("hero-more", "More", IconName::Package)
@@ -738,6 +745,14 @@ fn stats(p: &Palette) -> Div {
         .child(card("stat-players", IconName::Users, "Online Players", "7 / 50").child(bars))
 }
 
+fn power(view: &Blocky, server: &MinecraftServer) -> (&'static str, IconName) {
+    match (view.is_running(&server.name), server.status) {
+        (true, ServerStatus::Stopping) => ("Kill", IconName::OctagonX),
+        (true, _) => ("Stop", IconName::Square),
+        (false, _) => ("Start", IconName::Play),
+    }
+}
+
 fn thumb(server_type: ServerType) -> Arc<Image> {
     THUMBS[match server_type {
         ServerType::Paper | ServerType::Purpur => 0,
@@ -821,6 +836,11 @@ fn servers(
                     .enumerate()
                     .map(|(i, server)| {
                         let (status, color) = server_status(server.status, p);
+                        let selected = view
+                            .selected_server()
+                            .is_some_and(|chosen| chosen.name == server.name);
+                        let (power_label, power_glyph) = power(view, server);
+                        let (target, picked) = (server.name.clone(), server.name.clone());
                         div()
                             .id(SharedString::from(format!("nest-server-{i}")))
                             .test_support()
@@ -831,7 +851,9 @@ fn servers(
                             .rounded(px(12.))
                             .border_l_4()
                             .border_color(color)
-                            .when(i == 0, |d| d.bg(track.opacity(0.7)))
+                            .when(selected, |d| d.bg(track.opacity(0.7)))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| this.select(&picked, cx)))
                             .hover(move |s| s.bg(track.opacity(0.7)))
                             .flex()
                             .items_center()
@@ -890,7 +912,14 @@ fn servers(
                                     .font_weight(FontWeight::BOLD)
                                     .child(status),
                             )
-                            .child(small(format!("start-{i}"), IconName::Play, "Start"))
+                            .child(
+                                small(format!("start-{i}"), power_glyph, power_label).on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.toggle_power(&target, cx);
+                                    }),
+                                ),
+                            )
                             .child(small(format!("more-{i}"), IconName::Ellipsis, "More"))
                     }),
             ),
@@ -1000,10 +1029,10 @@ fn console_log(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> Div {
                         .gap(px(4.))
                         .font_family(mono)
                         .text_size(px(12.))
-                        .children(view.console.iter().map(|line| {
+                        .children(view.log().map(|line| {
                             let color = if line.starts_with('>') {
                                 p.strong
-                            } else if line.contains("joined the game") {
+                            } else if line.starts_with('!') || line.contains("joined the game") {
                                 p.warn
                             } else {
                                 p.muted
@@ -1022,8 +1051,7 @@ fn console_log(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> Div {
                         .child(Icon::new(IconName::Copy).size(px(16.)))
                         .on_click(cx.listener(|this, _, _, cx| {
                             let text = this
-                                .console
-                                .iter()
+                                .log()
                                 .map(|line| line.as_ref())
                                 .collect::<Vec<_>>()
                                 .join("\n");

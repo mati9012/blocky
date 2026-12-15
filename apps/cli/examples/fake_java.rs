@@ -16,12 +16,16 @@ fn main() -> ExitCode {
             .trim()
     );
     println!("Done (0.1s)! For help, type \"help\"");
+    let mut frozen = false;
     for line in std::io::stdin().lock().lines() {
         match line.unwrap().as_str() {
             "stop" => {
                 println!("Stopping the server");
-                return ExitCode::SUCCESS;
+                if !frozen {
+                    return ExitCode::SUCCESS;
+                }
             }
+            "freeze" => frozen = true,
             "crash" => return ExitCode::from(3),
             command => println!("command: {command}"),
         }
