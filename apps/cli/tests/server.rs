@@ -353,3 +353,118 @@ fn reports_missing_server_and_java() {
         .failure()
         .stderr(contains("Java not found at /no/such/java"));
 }
+
+fn properties(home: &Path, api: &str, args: &[&str]) -> Command {
+    let mut command = blocky(home, api);
+    command.arg("properties").args(args);
+    command
+}
+
+#[test]
+fn shows_and_changes_server_properties() {
+    let home = home("properties");
+    let api = api();
+    create(&home, &api, "survival", "paper", "1.21.4", "4G")
+        .assert()
+        .success();
+    let file = home.join("servers/survival/server/server.properties");
+    let original = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        &file,
+        format!("#Minecraft server properties\n{original}motd=Hello\n"),
+    )
+    .unwrap();
+    properties(&home, &api, &["survival"])
+        .assert()
+        .success()
+        .stdout(contains("gamemode=survival\n"))
+        .stdout(contains("motd=Hello\n"));
+    properties(
+        &home,
+        &api,
+        &[
+            "survival",
+            "set",
+            "pvp",
+            "false",
+            "motd",
+            "A cozy place",
+            "max-players",
+            "30",
+        ],
+    )
+    .assert()
+    .success()
+    .stdout("Saved 3 properties for survival\n");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.starts_with("#Minecraft server properties\ngamemode=survival\n"));
+    assert!(text.contains("\npvp=false\n"));
+    assert!(text.contains("\nmotd=A cozy place\n"));
+    assert!(text.ends_with("max-players=30\n"));
+}
+
+#[test]
+fn rejects_invalid_properties_without_changing_the_file() {
+    let home = home("bad-properties");
+    let api = api();
+    create(&home, &api, "survival", "paper", "1.21.4", "4G")
+        .assert()
+        .success();
+    let file = home.join("servers/survival/server/server.properties");
+    let before = std::fs::read_to_string(&file).unwrap();
+    for (pairs, message) in [
+        (
+            &["pvp", "maybe"][..],
+            "pvp=maybe is invalid: expected true or false",
+        ),
+        (
+            &["gamemode", "god"][..],
+            "expected survival, creative, adventure or spectator",
+        ),
+        (
+            &["view-distance", "64"][..],
+            "expected a number from 3 to 32",
+        ),
+        (
+            &["server-port", "0"][..],
+            "expected a number from 1 to 65535",
+        ),
+        (&["Bad Key", "1"][..], "expected a key of lowercase letters"),
+        (
+            &["pvp", "true", "motd"][..],
+            "expected a value after the key",
+        ),
+    ] {
+        let mut args = vec!["survival", "set"];
+        args.extend_from_slice(pairs);
+        properties(&home, &api, &args)
+            .assert()
+            .failure()
+            .stderr(contains(message));
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    properties(&home, &api, &["nope"])
+        .assert()
+        .failure()
+        .stderr(contains("server nope not found"));
+}
+
+#[test]
+fn reminds_to_restart_a_running_server() {
+    let home = home("restart-notice");
+    let api = api();
+    create(&home, &api, "survival", "paper", "1.21.4", "4G")
+        .assert()
+        .success();
+    let metadata = home.join("servers/survival/metadata.json");
+    let text = std::fs::read_to_string(&metadata).unwrap();
+    std::fs::write(
+        &metadata,
+        text.replace(r#""status": "stopped""#, r#""status": "running""#),
+    )
+    .unwrap();
+    properties(&home, &api, &["survival", "set", "pvp", "false"])
+        .assert()
+        .success()
+        .stdout(contains("Restart survival to apply the changes"));
+}

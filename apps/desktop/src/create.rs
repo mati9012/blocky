@@ -188,7 +188,7 @@ impl Blocky {
     }
 }
 
-fn card(id: &'static str, heading: &'static str, p: &Palette) -> Stateful<Div> {
+pub fn card(id: &'static str, heading: &'static str, p: &Palette) -> Stateful<Div> {
     div()
         .id(id)
         .p(px(20.))
@@ -251,12 +251,12 @@ fn choice(
         }))
 }
 
-fn toggle(
+pub fn toggle(
     id: &'static str,
     label: &'static str,
     checked: bool,
     cx: &mut Context<Blocky>,
-    set: impl Fn(&mut Wizard, bool) + 'static,
+    set: impl Fn(&mut Blocky, bool) + 'static,
 ) -> Div {
     let view = cx.entity();
     div()
@@ -271,10 +271,8 @@ fn toggle(
                 .accessibility_label(label)
                 .on_click(move |value, _, cx| {
                     view.update(cx, |this, cx| {
-                        if let Some(wizard) = this.wizard.as_mut() {
-                            set(wizard, *value);
-                            cx.notify();
-                        }
+                        set(this, *value);
+                        cx.notify();
                     });
                 }),
         )
@@ -286,6 +284,7 @@ fn stepper(
     value: u8,
     p: &Palette,
     cx: &mut Context<Blocky>,
+    target: Target,
     set: fn(&mut GameSettings) -> &mut u8,
 ) -> Div {
     let step = |suffix: &str, glyph: IconName, delta: i8, cx: &mut Context<Blocky>| {
@@ -303,9 +302,9 @@ fn stepper(
             .justify_center()
             .child(Icon::new(glyph).size(px(14.)))
             .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(wizard) = this.wizard.as_mut() {
-                    let slot = set(&mut wizard.settings);
-                    *slot = slot.saturating_add_signed(delta).clamp(2, 32);
+                if let Some(settings) = target(this) {
+                    let slot = set(settings);
+                    *slot = slot.saturating_add_signed(delta).clamp(3, 32);
                     cx.notify();
                 }
             }))
@@ -331,11 +330,101 @@ fn stepper(
         .child(step("more", IconName::Plus, 1, cx))
 }
 
+pub type Target = fn(&mut Blocky) -> Option<&mut GameSettings>;
+
+pub fn game_card(
+    id: &'static str,
+    settings: GameSettings,
+    p: &Palette,
+    cx: &mut Context<Blocky>,
+    target: Target,
+) -> Stateful<Div> {
+    let row = || div().flex().flex_wrap().gap(px(8.));
+    card(id, "Game", p)
+        .flex_1()
+        .child(
+            field("Gamemode", p).child(row().children(GAMEMODES.map(|(mode, label)| {
+                choice(
+                    format!("gamemode-{}", label.to_lowercase()),
+                    label,
+                    settings.gamemode == mode,
+                    p,
+                    cx,
+                    move |this, _, _| {
+                        if let Some(settings) = target(this) {
+                            settings.gamemode = mode;
+                        }
+                    },
+                )
+            }))),
+        )
+        .child(
+            field("Difficulty", p).child(row().children(DIFFICULTIES.map(|(level, label)| {
+                choice(
+                    format!("difficulty-{}", label.to_lowercase()),
+                    label,
+                    settings.difficulty == level,
+                    p,
+                    cx,
+                    move |this, _, _| {
+                        if let Some(settings) = target(this) {
+                            settings.difficulty = level;
+                        }
+                    },
+                )
+            }))),
+        )
+        .child(toggle("pvp", "PvP", settings.pvp, cx, move |this, on| {
+            if let Some(settings) = target(this) {
+                settings.pvp = on;
+            }
+        }))
+        .child(toggle(
+            "whitelist",
+            "Whitelist",
+            settings.whitelist,
+            cx,
+            move |this, on| {
+                if let Some(settings) = target(this) {
+                    settings.whitelist = on;
+                }
+            },
+        ))
+        .child(toggle(
+            "online-mode",
+            "Online mode",
+            settings.online_mode,
+            cx,
+            move |this, on| {
+                if let Some(settings) = target(this) {
+                    settings.online_mode = on;
+                }
+            },
+        ))
+        .child(stepper(
+            "view-distance",
+            "View distance",
+            settings.view_distance,
+            p,
+            cx,
+            target,
+            |s| &mut s.view_distance,
+        ))
+        .child(stepper(
+            "simulation-distance",
+            "Simulation distance",
+            settings.simulation_distance,
+            p,
+            cx,
+            target,
+            |s| &mut s.simulation_distance,
+        ))
+}
+
 pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElement {
     let Some(wizard) = view.wizard.as_ref() else {
         return div().into_any_element();
     };
-    let settings = wizard.settings;
     let needed = wizard.version(cx).map(|version| java::required(&version));
     let java_line = match (needed, wizard.java) {
         (Some(needed), Some(found)) if found >= needed => {
@@ -415,73 +504,9 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
             )
         })),
     ));
-    let game = card("create-game", "Game", p)
-        .flex_1()
-        .child(
-            field("Gamemode", p).child(row().children(GAMEMODES.map(|(mode, label)| {
-                choice(
-                    format!("gamemode-{}", label.to_lowercase()),
-                    label,
-                    settings.gamemode == mode,
-                    p,
-                    cx,
-                    move |this, _, _| {
-                        if let Some(wizard) = this.wizard.as_mut() {
-                            wizard.settings.gamemode = mode;
-                        }
-                    },
-                )
-            }))),
-        )
-        .child(
-            field("Difficulty", p).child(row().children(DIFFICULTIES.map(|(level, label)| {
-                choice(
-                    format!("difficulty-{}", label.to_lowercase()),
-                    label,
-                    settings.difficulty == level,
-                    p,
-                    cx,
-                    move |this, _, _| {
-                        if let Some(wizard) = this.wizard.as_mut() {
-                            wizard.settings.difficulty = level;
-                        }
-                    },
-                )
-            }))),
-        )
-        .child(toggle("create-pvp", "PvP", settings.pvp, cx, |w, on| {
-            w.settings.pvp = on
-        }))
-        .child(toggle(
-            "create-whitelist",
-            "Whitelist",
-            settings.whitelist,
-            cx,
-            |w, on| w.settings.whitelist = on,
-        ))
-        .child(toggle(
-            "create-online-mode",
-            "Online mode",
-            settings.online_mode,
-            cx,
-            |w, on| w.settings.online_mode = on,
-        ))
-        .child(stepper(
-            "view-distance",
-            "View distance",
-            settings.view_distance,
-            p,
-            cx,
-            |s| &mut s.view_distance,
-        ))
-        .child(stepper(
-            "simulation-distance",
-            "Simulation distance",
-            settings.simulation_distance,
-            p,
-            cx,
-            |s| &mut s.simulation_distance,
-        ));
+    let game = game_card("create-game", wizard.settings, p, cx, |this| {
+        this.wizard.as_mut().map(|wizard| &mut wizard.settings)
+    });
     let busy = wizard.busy;
     let submit = div()
         .id("create-submit")
@@ -551,7 +576,11 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
                     "I accept the Minecraft EULA (aka.ms/MinecraftEULA)",
                     wizard.eula,
                     cx,
-                    |w, on| w.eula = on,
+                    |this, on| {
+                        if let Some(wizard) = this.wizard.as_mut() {
+                            wizard.eula = on;
+                        }
+                    },
                 )))
                 .children(wizard.error.clone().map(|error| {
                     div()

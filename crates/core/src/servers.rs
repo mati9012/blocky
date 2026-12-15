@@ -36,6 +36,12 @@ pub enum Error {
     },
     #[error("server {0} crashed ({1})")]
     Crashed(String, std::process::ExitStatus),
+    #[error("{key}={value} is invalid: expected {expected}")]
+    InvalidProperty {
+        key: String,
+        value: String,
+        expected: &'static str,
+    },
     #[error(transparent)]
     Http(#[from] reqwest::Error),
     #[error(transparent)]
@@ -100,17 +106,67 @@ impl Default for GameSettings {
 }
 
 impl GameSettings {
+    pub fn pairs(&self) -> Vec<(String, String)> {
+        [
+            ("gamemode", format!("{:?}", self.gamemode).to_lowercase()),
+            (
+                "difficulty",
+                format!("{:?}", self.difficulty).to_lowercase(),
+            ),
+            ("pvp", self.pvp.to_string()),
+            ("white-list", self.whitelist.to_string()),
+            ("online-mode", self.online_mode.to_string()),
+            ("view-distance", self.view_distance.to_string()),
+            ("simulation-distance", self.simulation_distance.to_string()),
+        ]
+        .map(|(key, value)| (key.to_string(), value))
+        .to_vec()
+    }
+
+    pub fn from_pairs(pairs: &[(String, String)]) -> Self {
+        let mut settings = Self::default();
+        for (key, value) in pairs {
+            let flag = value.parse::<bool>().ok();
+            let distance = value.parse::<u8>().ok();
+            match key.as_str() {
+                "gamemode" => {
+                    settings.gamemode = match value.as_str() {
+                        "creative" => Gamemode::Creative,
+                        "adventure" => Gamemode::Adventure,
+                        "spectator" => Gamemode::Spectator,
+                        _ => Gamemode::Survival,
+                    }
+                }
+                "difficulty" => {
+                    settings.difficulty = match value.as_str() {
+                        "peaceful" => Difficulty::Peaceful,
+                        "easy" => Difficulty::Easy,
+                        "hard" => Difficulty::Hard,
+                        _ => Difficulty::Normal,
+                    }
+                }
+                "pvp" => settings.pvp = flag.unwrap_or(settings.pvp),
+                "white-list" => settings.whitelist = flag.unwrap_or(settings.whitelist),
+                "online-mode" => settings.online_mode = flag.unwrap_or(settings.online_mode),
+                "view-distance" => {
+                    settings.view_distance = distance.unwrap_or(settings.view_distance)
+                }
+                "simulation-distance" => {
+                    settings.simulation_distance = distance.unwrap_or(settings.simulation_distance)
+                }
+                _ => {}
+            }
+        }
+        settings
+    }
+
     fn properties(&self, port: u16) -> String {
-        format!(
-            "gamemode={}\ndifficulty={}\npvp={}\nwhite-list={}\nonline-mode={}\nview-distance={}\nsimulation-distance={}\nserver-port={port}\n",
-            format!("{:?}", self.gamemode).to_lowercase(),
-            format!("{:?}", self.difficulty).to_lowercase(),
-            self.pvp,
-            self.whitelist,
-            self.online_mode,
-            self.view_distance,
-            self.simulation_distance,
-        )
+        let mut pairs = self.pairs();
+        pairs.push(("server-port".into(), port.to_string()));
+        pairs
+            .iter()
+            .map(|(key, value)| format!("{key}={value}\n"))
+            .collect()
     }
 }
 
@@ -203,7 +259,7 @@ pub(crate) fn prepare(home: &Path, name: &str, java: &Path) -> Result<MinecraftS
     Ok(server)
 }
 
-fn load(home: &Path, name: &str) -> Result<MinecraftServer, Error> {
+pub(crate) fn load(home: &Path, name: &str) -> Result<MinecraftServer, Error> {
     let metadata = home.join("servers").join(name).join("metadata.json");
     if !valid_name(name) || !metadata.exists() {
         return Err(Error::NotFound(name.to_string()));

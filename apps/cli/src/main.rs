@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use blocky_core::ServerType;
+use blocky_core::properties;
 use blocky_core::servers::{self, GameSettings, MOJANG_API, NewServer, PAPER_API, Sources};
+use blocky_core::{ServerStatus, ServerType};
 use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
@@ -40,6 +41,21 @@ enum Command {
             help = "Java executable [default: $JAVA_HOME/bin/java, then java]"
         )]
         java: Option<PathBuf>,
+    },
+    #[command(about = "Show or change a server's server.properties")]
+    Properties {
+        name: String,
+        #[command(subcommand)]
+        action: Option<PropertiesAction>,
+    },
+}
+
+#[derive(Subcommand)]
+enum PropertiesAction {
+    #[command(about = "Set properties, e.g. set pvp false max-players 30")]
+    Set {
+        #[arg(required = true, num_args = 2.., value_names = ["KEY", "VALUE"])]
+        pairs: Vec<String>,
     },
 }
 
@@ -178,6 +194,39 @@ async fn run(
         Command::Start { name, java } => {
             servers::start(home, &name, &blocky_core::java::find(java)).await?;
             println!("Stopped {name}");
+        }
+        Command::Properties { name, action: None } => {
+            for (key, value) in properties::read(home, &name)? {
+                println!("{key}={value}");
+            }
+        }
+        Command::Properties {
+            name,
+            action: Some(PropertiesAction::Set { pairs }),
+        } => {
+            if pairs.len() % 2 != 0 {
+                return Err(servers::Error::InvalidProperty {
+                    key: pairs.last().cloned().unwrap_or_default(),
+                    value: String::new(),
+                    expected: "a value after the key",
+                });
+            }
+            let changes: Vec<(String, String)> = pairs
+                .chunks(2)
+                .map(|pair| (pair[0].clone(), pair[1].clone()))
+                .collect();
+            properties::write(home, &name, &changes)?;
+            println!("Saved {} properties for {name}", changes.len());
+            let running = servers::list(home)?.into_iter().any(|server| {
+                server.name == name
+                    && matches!(
+                        server.status,
+                        ServerStatus::Running | ServerStatus::Starting
+                    )
+            });
+            if running {
+                println!("Restart {name} to apply the changes");
+            }
         }
     }
     Ok(())

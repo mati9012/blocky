@@ -2,6 +2,7 @@ mod create;
 mod dashboard;
 mod draw;
 mod nest;
+mod properties;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
@@ -36,6 +37,7 @@ pub enum Page {
     Settings,
     Network,
     Create,
+    Properties,
 }
 
 impl Page {
@@ -63,6 +65,7 @@ impl Page {
             Page::Settings => "Settings",
             Page::Network => "Network",
             Page::Create => "Create Server",
+            Page::Properties => "Server Settings",
         }
     }
 
@@ -78,6 +81,7 @@ impl Page {
             Page::Settings => "nav-settings",
             Page::Network => "nav-network",
             Page::Create => "nav-create",
+            Page::Properties => "nav-properties",
         }
     }
 
@@ -93,6 +97,7 @@ impl Page {
             Page::Settings => IconName::Settings,
             Page::Network => IconName::Globe,
             Page::Create => IconName::Plus,
+            Page::Properties => IconName::Settings,
         }
     }
 }
@@ -169,6 +174,7 @@ pub struct Blocky {
     _poll: Task<()>,
     _quit: Subscription,
     pub wizard: Option<create::Wizard>,
+    pub editor: Option<properties::Editor>,
     home: PathBuf,
     sources: Sources,
     command: Entity<InputState>,
@@ -215,6 +221,7 @@ impl Blocky {
             }),
             servers: blocky_core::servers::list(home).unwrap_or_default(),
             wizard: None,
+            editor: None,
             home: home.to_path_buf(),
             sources,
             command,
@@ -600,6 +607,7 @@ impl Render for Blocky {
             Page::Dashboard => nest::dashboard(self, &p, cx).into_any_element(),
             Page::Servers => nest::servers_page(self, &p, cx).into_any_element(),
             Page::Create => create::render(self, &p, cx).into_any_element(),
+            Page::Properties => properties::render(self, &p, cx),
             page => div()
                 .p(px(28.))
                 .text_size(px(30.))

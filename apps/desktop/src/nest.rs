@@ -621,7 +621,11 @@ fn hero(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> ObservedElement
                                 cx.listener(move |this, _, _, cx| this.toggle_power(&target, cx)),
                             )
                         }))
-                        .child(action("hero-manage", "Manage", IconName::Settings))
+                        .child(
+                            action("hero-manage", "Manage", IconName::Settings).on_click(
+                                cx.listener(|this, _, window, cx| this.open_editor(window, cx)),
+                            ),
+                        )
                         .child(
                             action("hero-more", "More", IconName::Package)
                                 .child(Icon::new(IconName::ChevronDown).size(px(16.))),
