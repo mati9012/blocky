@@ -3,6 +3,9 @@ mod draw;
 mod nest;
 
 use std::borrow::Cow;
+use std::path::Path;
+
+use blocky_core::{MinecraftServer, ServerStatus};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -154,12 +157,13 @@ pub struct Blocky {
     pub look: Look,
     pub tab: Tab,
     pub console: Vec<SharedString>,
+    pub servers: Vec<MinecraftServer>,
     command: Entity<InputState>,
     _command_events: Subscription,
 }
 
 impl Blocky {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(home: &Path, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let command = cx.new(|cx| InputState::new(window, cx).placeholder("Type a command..."));
         let command_events = cx.subscribe_in(&command, window, |this, _, event, window, cx| {
             if let InputEvent::PressEnter { .. } = event {
@@ -173,6 +177,7 @@ impl Blocky {
             look: Look::default(),
             tab: Tab::default(),
             console: LOG.map(SharedString::from).to_vec(),
+            servers: blocky_core::servers::list(home).unwrap_or_default(),
             command,
             _command_events: command_events,
         }
@@ -435,6 +440,30 @@ impl Blocky {
     }
 }
 
+fn server_status(status: ServerStatus, p: &Palette) -> (&'static str, Hsla) {
+    match status {
+        ServerStatus::Running => ("Online", p.ok),
+        ServerStatus::Creating => ("Creating...", p.warn),
+        ServerStatus::Starting => ("Starting...", p.warn),
+        ServerStatus::Stopping => ("Stopping...", p.warn),
+        ServerStatus::Stopped => ("Offline", p.off),
+        ServerStatus::Crashed => ("Crashed", p.warn),
+        ServerStatus::Error => ("Error", p.warn),
+    }
+}
+
+fn server_kind(server: &MinecraftServer) -> String {
+    format!("{:?} · {}", server.server_type, server.version)
+}
+
+fn server_memory(server: &MinecraftServer) -> String {
+    if server.memory_mb.is_multiple_of(1024) {
+        format!("{} GB RAM", server.memory_mb / 1024)
+    } else {
+        format!("{} MB RAM", server.memory_mb)
+    }
+}
+
 impl Render for Blocky {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = cx.theme().is_dark();
@@ -445,6 +474,7 @@ impl Render for Blocky {
                 dashboard::render(self, &p, cx).into_any_element()
             }
             Page::Dashboard => nest::dashboard(self, &p, cx).into_any_element(),
+            Page::Servers => nest::servers_page(self, &p).into_any_element(),
             page => div()
                 .p(px(28.))
                 .text_size(px(30.))

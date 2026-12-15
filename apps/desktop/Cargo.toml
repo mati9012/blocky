@@ -10,6 +10,7 @@ name = "blocky-desktop"
 path = "src/main.rs"
 
 [dependencies]
+blocky-core = { path = "../../crates/core" }
 gpui-kit = "1.0.0"
 
 [dev-dependencies]

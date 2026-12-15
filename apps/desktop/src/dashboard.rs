@@ -5,7 +5,7 @@ use gpui_kit::{
     relative,
 };
 
-use crate::{Blocky, Palette, Range, draw};
+use crate::{Blocky, Palette, Range, draw, server_kind, server_memory, server_status};
 use gpui_kit::base::ObservedElement;
 
 pub const ADDRESS: &str = "203.0.113.24:25565";
@@ -59,36 +59,6 @@ const UPTIME: [(&str, f32); 7] = [
 
 const TPS: [f32; 11] = [
     19.7, 19.8, 19.6, 19.9, 19.8, 19.2, 19.7, 19.9, 19.8, 19.9, 19.8,
-];
-
-enum Tone {
-    Ok,
-    Warn,
-    Off,
-}
-
-const SERVERS: [(&str, &str, &str, &str, Tone); 3] = [
-    (
-        "Survival SMP",
-        "Paper · 1.21.4",
-        "7 / 50",
-        "Online",
-        Tone::Ok,
-    ),
-    (
-        "Modded Adventure",
-        "Forge · 1.20.1",
-        "0 / 40",
-        "Starting",
-        Tone::Warn,
-    ),
-    (
-        "Creative World",
-        "Vanilla · 1.21.4",
-        "0 / 20",
-        "Offline",
-        Tone::Off,
-    ),
 ];
 
 const MEMORY: [(&str, f32, f32); 3] = [
@@ -474,50 +444,55 @@ fn tps(p: &Palette) -> ObservedElement<Stateful<Div>> {
         )
 }
 
-fn servers(p: &Palette) -> ObservedElement<Stateful<Div>> {
+fn servers(view: &Blocky, p: &Palette) -> ObservedElement<Stateful<Div>> {
     tile("servers", p)
         .col_span(2)
         .child(heading(None, "Servers", p))
+        .when(view.servers.is_empty(), |tile| {
+            tile.child(muted("No servers yet", p).text_size(px(14.)))
+        })
         .child(
             div()
                 .flex()
                 .flex_col()
-                .children(SERVERS.iter().enumerate().map(
-                    |(i, (name, kind, players, status, tone))| {
-                        let color = match tone {
-                            Tone::Ok => p.ok,
-                            Tone::Warn => p.warn,
-                            Tone::Off => p.off,
-                        };
-                        row(format!("server-{i}"), p)
-                            .child(div().size(px(10.)).rounded_full().bg(color))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .gap(px(6.))
-                                    .text_size(px(14.))
-                                    .child(div().font_weight(FontWeight::BOLD).child(*name))
-                                    .child(div().text_color(p.muted).child(format!("· {kind}"))),
-                            )
-                            .child(muted(*players, p).w(px(64.)))
-                            .child(
-                                div()
-                                    .w(px(88.))
-                                    .py(px(2.))
-                                    .rounded_full()
-                                    .border_1()
-                                    .border_color(p.line)
-                                    .flex()
-                                    .justify_center()
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(color)
-                                    .child(*status),
-                            )
-                    },
-                )),
+                .children(view.servers.iter().take(3).enumerate().map(|(i, server)| {
+                    let (status, color) = server_status(server.status, p);
+                    row(format!("server-{i}"), p)
+                        .child(div().size(px(10.)).rounded_full().bg(color))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .gap(px(6.))
+                                .text_size(px(14.))
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::BOLD)
+                                        .child(server.name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .text_color(p.muted)
+                                        .child(format!("· {}", server_kind(server))),
+                                ),
+                        )
+                        .child(muted(server_memory(server), p).w(px(88.)))
+                        .child(
+                            div()
+                                .w(px(88.))
+                                .py(px(2.))
+                                .rounded_full()
+                                .border_1()
+                                .border_color(p.line)
+                                .flex()
+                                .justify_center()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(color)
+                                .child(status),
+                        )
+                })),
         )
 }
 
@@ -729,7 +704,7 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> impl Into
                 .child(uptime(p))
                 .child(memory(p))
                 .child(tps(p))
-                .child(servers(p))
+                .child(servers(view, p))
                 .child(disk(p))
                 .child(backups(p))
                 .child(activity(p))

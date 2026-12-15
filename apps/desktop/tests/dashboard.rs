@@ -1,18 +1,49 @@
+use std::path::{Path, PathBuf};
+
 use blocky_desktop::{ADDRESS, Blocky, Look, Page, Range, Tab};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, Entity, TestAppContext, WindowHandle, base::Root, px, size};
+
+const SAMPLE: [(&str, &str, &str); 3] = [
+    ("survival", "paper", "running"),
+    ("modded", "forge", "starting"),
+    ("creative", "vanilla", "stopped"),
+];
+
+fn home(test: &str, servers: &[(&str, &str, &str)]) -> PathBuf {
+    let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(test);
+    let _ = std::fs::remove_dir_all(&home);
+    for (name, kind, status) in servers {
+        let directory = home.join("servers").join(name);
+        std::fs::create_dir_all(&directory).unwrap();
+        let metadata = format!(
+            r#"{{"id":"{name}","name":"{name}","version":"1.21.4","server_type":"{kind}","runtime":"local","status":"{status}","memory_mb":4096,"port":25565,"directory":{directory:?}}}"#
+        );
+        std::fs::write(directory.join("metadata.json"), metadata).unwrap();
+    }
+    home
+}
 
 fn open(cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<Blocky>) {
     open_look(cx, Look::Bento)
 }
 
 fn open_look(cx: &mut TestAppContext, look: Look) -> (WindowHandle<Root>, Entity<Blocky>) {
+    let home = home(&format!("sample-{look:?}"), &SAMPLE);
+    open_home(cx, look, &home)
+}
+
+fn open_home(
+    cx: &mut TestAppContext,
+    look: Look,
+    home: &Path,
+) -> (WindowHandle<Root>, Entity<Blocky>) {
     cx.update(blocky_desktop::init);
     let mut view = None;
     let window = cx.open_window(size(px(1440.), px(960.)), |window, cx| {
         let blocky = cx.new(|cx| {
-            let mut blocky = Blocky::new(window, cx);
+            let mut blocky = Blocky::new(home, window, cx);
             blocky.look = look;
             blocky
         });
@@ -236,4 +267,75 @@ fn settings_switch_between_looks(cx: &mut TestAppContext) {
         assert!(window.find("hero").visible());
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn nest_lists_servers_from_home(cx: &mut TestAppContext) {
+    let (window, _) = open_look(cx, Look::Nest);
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        for (i, (name, status)) in [
+            ("creative", "Offline"),
+            ("modded", "Starting..."),
+            ("survival", "Online"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(window.find(format!("nest-server-{i}")).label(), Some(name));
+            assert_eq!(window.find(format!("status-{i}")).label(), Some(status));
+        }
+        assert_eq!(window.find("hero-name").label(), Some("creative"));
+        assert_eq!(window.find("hero-status").label(), Some("Offline"));
+        assert!(window.try_find("create-server-empty").is_none());
+        assert_eq!(window.find("servers-count").label(), Some("3"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn empty_home_invites_to_create_a_server(cx: &mut TestAppContext) {
+    let home = home("empty", &[]);
+    let (window, _) = open_home(cx, Look::Nest, &home);
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("create-server-empty").visible());
+        assert!(window.try_find("nest-server-0").is_none());
+        assert_eq!(window.find("hero-name").label(), Some("Welcome to Blocky"));
+        assert!(window.try_find("hero-status").is_none());
+        assert!(window.try_find("servers-count").is_none());
+    })
+    .unwrap();
+    let (window, _) = open_home(cx, Look::Bento, &home);
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("servers").visible());
+        assert!(window.try_find("server-0").is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn servers_page_lists_every_server(cx: &mut TestAppContext) {
+    let home = home(
+        "servers-page",
+        &[
+            ("alpha", "paper", "running"),
+            ("beta", "paper", "stopped"),
+            ("delta", "vanilla", "crashed"),
+            ("gamma", "fabric", "stopped"),
+        ],
+    );
+    for look in [Look::Nest, Look::Bento] {
+        let (window, _) = open_home(cx, look, &home);
+        cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            window.click(Page::Servers.nav_id(), cx);
+            window.render_frame(cx);
+            assert!(window.find("servers-page").visible());
+            assert_eq!(window.find("nest-server-3").label(), Some("gamma"));
+            assert_eq!(window.find("status-2").label(), Some("Crashed"));
+        })
+        .unwrap();
+    }
 }

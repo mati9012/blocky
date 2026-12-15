@@ -854,6 +854,7 @@ name = "blocky-desktop"
 version = "0.1.0"
 dependencies = [
  "assert_cmd",
+ "blocky-core",
  "gpui-kit",
 ]
 

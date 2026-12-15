@@ -12,7 +12,9 @@ use gpui_kit::{
     linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, white,
 };
 
-use crate::{Blocky, Page, Palette, Tab, draw};
+use blocky_core::ServerType;
+
+use crate::{Blocky, Page, Palette, Tab, draw, server_kind, server_memory, server_status};
 
 fn jpeg(bytes: &'static [u8]) -> Arc<Image> {
     Arc::new(Image::from_bytes(ImageFormat::Jpeg, bytes.to_vec()))
@@ -52,34 +54,6 @@ const PERFORMANCE: [(&str, f64); 16] = [
     ("52", 40.0),
     ("56", 46.0),
     ("60", 36.0),
-];
-
-#[derive(Clone, Copy)]
-enum Tone {
-    Ok,
-    Warn,
-    Off,
-}
-
-const SERVERS: [(&str, &str, &str, Tone); 3] = [
-    (
-        "Survival SMP",
-        "Paper · 1.21.4 · 6 GB RAM",
-        "Online",
-        Tone::Ok,
-    ),
-    (
-        "Modded Adventure",
-        "Forge · 1.20.1 · 8 GB RAM",
-        "Starting...",
-        Tone::Warn,
-    ),
-    (
-        "Creative World",
-        "Vanilla · 1.21.4 · 2 GB RAM",
-        "Offline",
-        Tone::Off,
-    ),
 ];
 
 const ACTIVITY: [(&str, &str, IconName, ActivityKind); 3] = [
@@ -137,14 +111,6 @@ fn tab_rows(tab: Tab) -> &'static [(&'static str, &'static str)] {
             ("Yesterday 21:40", "1.1 GB"),
             ("Yesterday 09:40", "1.1 GB"),
         ],
-    }
-}
-
-fn tone(tone: Tone, p: &Palette) -> Hsla {
-    match tone {
-        Tone::Ok => p.ok,
-        Tone::Warn => p.warn,
-        Tone::Off => p.off,
     }
 }
 
@@ -274,6 +240,7 @@ fn sidebar(view: &Blocky, p: &Palette, dark: bool, cx: &mut Context<Blocky>) -> 
         )
         .children(Page::ALL.map(|page| {
             let active = page == view.page;
+            let count = view.servers.len();
             div()
                 .id(page.nav_id())
                 .role(Role::Button)
@@ -295,9 +262,12 @@ fn sidebar(view: &Blocky, p: &Palette, dark: bool, cx: &mut Context<Blocky>) -> 
                 })
                 .child(Icon::new(page.icon()).size(px(18.)))
                 .child(div().flex_1().child(page.title()))
-                .when(page == Page::Servers, |d| {
+                .when(page == Page::Servers && count > 0, |d| {
                     d.child(
                         div()
+                            .id("servers-count")
+                            .test_support()
+                            .aria_label(count.to_string())
                             .size(px(22.))
                             .rounded_full()
                             .bg(track)
@@ -306,7 +276,7 @@ fn sidebar(view: &Blocky, p: &Palette, dark: bool, cx: &mut Context<Blocky>) -> 
                             .justify_center()
                             .text_size(px(11.))
                             .text_color(text)
-                            .child("3"),
+                            .child(count.to_string()),
                     )
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -485,7 +455,7 @@ pub fn dashboard(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> Div {
         .gap(px(16.))
         .px(px(20.))
         .pb(px(20.))
-        .child(hero(p, cx))
+        .child(hero(view, p, cx))
         .child(stats(p))
         .child(
             div()
@@ -493,7 +463,7 @@ pub fn dashboard(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> Div {
                 .min_h_0()
                 .flex()
                 .gap(px(16.))
-                .child(servers(p).w(relative(0.42)))
+                .child(servers("nest-servers", "Your Servers", view, 3, p).w(relative(0.42)))
                 .child(console(view, p, cx).flex_1()),
         )
         .child(
@@ -508,7 +478,7 @@ pub fn dashboard(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> Div {
         )
 }
 
-fn hero(p: &Palette, cx: &mut Context<Blocky>) -> ObservedElement<Stateful<Div>> {
+fn hero(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> ObservedElement<Stateful<Div>> {
     let action = |id: &'static str, label: &'static str, glyph: IconName| {
         button(id, label, p)
             .h(px(44.))
@@ -536,6 +506,18 @@ fn hero(p: &Palette, cx: &mut Context<Blocky>) -> ObservedElement<Stateful<Div>>
                     .child(div().font_weight(FontWeight::BOLD).child(value)),
             )
     };
+    let first = view.servers.first();
+    let (name, subtitle) = match first {
+        Some(server) => (
+            server.name.clone(),
+            format!("{} · {}", server_kind(server), server_memory(server)),
+        ),
+        None => (
+            "Welcome to Blocky".to_string(),
+            "Create your first server to get started.".to_string(),
+        ),
+    };
+    let status = first.map(|server| server_status(server.status, p));
     div()
         .id("hero")
         .test_support()
@@ -571,17 +553,20 @@ fn hero(p: &Palette, cx: &mut Context<Blocky>) -> ObservedElement<Stateful<Div>>
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(
+                .children(status.map(|(label, color)| {
                     div()
+                        .id("hero-status")
+                        .test_support()
+                        .aria_label(label)
                         .flex()
                         .items_center()
                         .gap(px(8.))
                         .text_size(px(15.))
-                        .child(div().size(px(10.)).rounded_full().bg(p.ok))
-                        .child("Survival SMP")
+                        .child(div().size(px(10.)).rounded_full().bg(color))
+                        .child(name.clone())
                         .child(div().text_color(p.muted).child("·"))
-                        .child(div().text_color(p.ok).child("Online")),
-                )
+                        .child(div().text_color(color).child(label))
+                }))
                 .child(
                     div()
                         .flex()
@@ -589,14 +574,17 @@ fn hero(p: &Palette, cx: &mut Context<Blocky>) -> ObservedElement<Stateful<Div>>
                         .gap(px(14.))
                         .child(
                             div()
+                                .id("hero-name")
+                                .test_support()
+                                .aria_label(name.clone())
                                 .text_size(px(44.))
                                 .line_height(px(52.))
                                 .font_weight(FontWeight::EXTRA_BOLD)
-                                .child("Survival SMP"),
+                                .child(name),
                         )
                         .child(icon(IconName::Pencil, 20., p.muted)),
                 )
-                .child(muted("A cozy survival server for everyone!", p).text_size(px(17.)))
+                .child(muted(subtitle, p).text_size(px(17.)))
                 .child(
                     div()
                         .mt_auto()
@@ -750,103 +738,160 @@ fn stats(p: &Palette) -> Div {
         .child(card("stat-players", IconName::Users, "Online Players", "7 / 50").child(bars))
 }
 
-fn servers(p: &Palette) -> ObservedElement<Stateful<Div>> {
+fn thumb(server_type: ServerType) -> Arc<Image> {
+    THUMBS[match server_type {
+        ServerType::Paper | ServerType::Purpur => 0,
+        ServerType::Fabric | ServerType::Forge | ServerType::NeoForge => 1,
+        ServerType::Vanilla => 2,
+    }]
+    .clone()
+}
+
+pub fn servers_page(view: &Blocky, p: &Palette) -> Div {
+    div()
+        .size_full()
+        .px(px(20.))
+        .pb(px(20.))
+        .child(servers("servers-page", "Servers", view, usize::MAX, p).size_full())
+}
+
+fn servers(
+    id: &'static str,
+    heading: &'static str,
+    view: &Blocky,
+    limit: usize,
+    p: &Palette,
+) -> ObservedElement<Stateful<Div>> {
     let track = p.track;
-    panel("nest-servers", p)
+    let small = |id: String, glyph: IconName, label: &'static str| {
+        div()
+            .id(SharedString::from(id))
+            .role(Role::Button)
+            .test_support()
+            .aria_label(label)
+            .size(px(32.))
+            .flex_none()
+            .rounded(px(10.))
+            .bg(track)
+            .cursor_pointer()
+            .hover(|s| s.opacity(0.8))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(Icon::new(glyph).size(px(16.)))
+    };
+    let empty = view.servers.is_empty().then(|| {
+        div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(12.))
+            .child(muted("No servers yet", p).text_size(px(15.)))
+            .child(
+                button("create-server-empty", "Create server", p)
+                    .h(px(40.))
+                    .px(px(18.))
+                    .gap(px(8.))
+                    .rounded(px(12.))
+                    .bg(p.accent)
+                    .text_color(white())
+                    .font_weight(FontWeight::BOLD)
+                    .child(Icon::new(IconName::Plus).size(px(16.)))
+                    .child("Create server"),
+            )
+    });
+    panel(id, p)
         .child(
             div()
                 .flex()
                 .items_center()
-                .child(title("Your Servers").flex_1())
+                .child(title(heading).flex_1())
                 .child(link("servers-view-all", "View all", p)),
         )
+        .children(empty)
         .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .children(
-                    SERVERS
-                        .iter()
-                        .enumerate()
-                        .map(|(i, (name, kind, status, t))| {
-                            let color = tone(*t, p);
-                            let small = |id: String, glyph: IconName, label: &'static str| {
-                                div()
-                                    .id(SharedString::from(id))
-                                    .role(Role::Button)
-                                    .test_support()
-                                    .aria_label(label)
-                                    .size(px(32.))
+            div().flex().flex_col().gap(px(8.)).children(
+                view.servers
+                    .iter()
+                    .take(limit)
+                    .enumerate()
+                    .map(|(i, server)| {
+                        let (status, color) = server_status(server.status, p);
+                        div()
+                            .id(SharedString::from(format!("nest-server-{i}")))
+                            .test_support()
+                            .aria_label(server.name.clone())
+                            .h(px(60.))
+                            .pl(px(10.))
+                            .pr(px(8.))
+                            .rounded(px(12.))
+                            .border_l_4()
+                            .border_color(color)
+                            .when(i == 0, |d| d.bg(track.opacity(0.7)))
+                            .hover(move |s| s.bg(track.opacity(0.7)))
+                            .flex()
+                            .items_center()
+                            .gap(px(12.))
+                            .child(
+                                img(thumb(server.server_type))
+                                    .w(px(64.))
+                                    .h(px(44.))
                                     .flex_none()
-                                    .rounded(px(10.))
-                                    .bg(track)
-                                    .cursor_pointer()
-                                    .hover(|s| s.opacity(0.8))
+                                    .rounded(px(8.))
+                                    .object_fit(ObjectFit::Cover),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
                                     .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child(Icon::new(glyph).size(px(16.)))
-                            };
-                            div()
-                                .id(SharedString::from(format!("nest-server-{i}")))
-                                .test_support()
-                                .h(px(60.))
-                                .pl(px(10.))
-                                .pr(px(8.))
-                                .rounded(px(12.))
-                                .border_l_4()
-                                .border_color(color)
-                                .when(i == 0, |d| d.bg(track.opacity(0.7)))
-                                .hover(move |s| s.bg(track.opacity(0.7)))
-                                .flex()
-                                .items_center()
-                                .gap(px(12.))
-                                .child(
-                                    img(THUMBS[i].clone())
-                                        .w(px(64.))
-                                        .h(px(44.))
-                                        .flex_none()
-                                        .rounded(px(8.))
-                                        .object_fit(ObjectFit::Cover),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(2.))
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .items_center()
-                                                .gap(px(8.))
-                                                .child(div().size(px(8.)).rounded_full().bg(color))
-                                                .child(
-                                                    div()
-                                                        .text_size(px(14.))
-                                                        .font_weight(FontWeight::BOLD)
-                                                        .child(*name),
-                                                ),
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .child(div().size(px(8.)).rounded_full().bg(color))
+                                            .child(
+                                                div()
+                                                    .text_size(px(14.))
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .child(server.name.clone()),
+                                            ),
+                                    )
+                                    .child(
+                                        muted(
+                                            format!(
+                                                "{} · {}",
+                                                server_kind(server),
+                                                server_memory(server)
+                                            ),
+                                            p,
                                         )
-                                        .child(muted(*kind, p).text_size(px(12.))),
-                                )
-                                .child(
-                                    div()
-                                        .px(px(10.))
-                                        .py(px(3.))
-                                        .rounded_full()
-                                        .bg(color.opacity(0.16))
-                                        .text_color(color)
-                                        .text_size(px(12.))
-                                        .font_weight(FontWeight::BOLD)
-                                        .child(*status),
-                                )
-                                .child(small(format!("start-{i}"), IconName::Play, "Start"))
-                                .child(small(format!("more-{i}"), IconName::Ellipsis, "More"))
-                        }),
-                ),
+                                        .text_size(px(12.)),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("status-{i}")))
+                                    .test_support()
+                                    .aria_label(status)
+                                    .px(px(10.))
+                                    .py(px(3.))
+                                    .rounded_full()
+                                    .bg(color.opacity(0.16))
+                                    .text_color(color)
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(status),
+                            )
+                            .child(small(format!("start-{i}"), IconName::Play, "Start"))
+                            .child(small(format!("more-{i}"), IconName::Ellipsis, "More"))
+                    }),
+            ),
         )
 }
 

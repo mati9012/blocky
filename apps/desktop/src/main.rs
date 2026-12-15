@@ -5,9 +5,11 @@ use gpui_kit::{AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions,
 
 fn main() {
     let smoke_test = std::env::args().any(|arg| arg == "--smoke-test");
+    let home = std::env::home_dir().unwrap_or_default().join(".blocky");
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
+            let home = home.clone();
             blocky_desktop::init(cx);
             let bounds = Bounds::centered(None, size(px(1440.), px(960.)), cx);
             gpui_kit::open_window(
@@ -20,7 +22,7 @@ fn main() {
                     ..TitleBar::window_options()
                 },
                 cx,
-                |window, cx| cx.new(|cx| blocky_desktop::Blocky::new(window, cx)),
+                move |window, cx| cx.new(|cx| blocky_desktop::Blocky::new(&home, window, cx)),
             )
             .detach();
             if smoke_test {
