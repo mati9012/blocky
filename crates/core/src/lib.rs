@@ -1,0 +1,70 @@
+use std::future::Future;
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ServerId(pub String);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerType {
+    Vanilla,
+    Paper,
+    Purpur,
+    Fabric,
+    Forge,
+    NeoForge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerStatus {
+    Creating,
+    Starting,
+    Running,
+    Stopping,
+    Stopped,
+    Crashed,
+    Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeType {
+    Local,
+    Docker,
+    Podman,
+}
+
+#[derive(Debug, Clone)]
+pub struct MinecraftServer {
+    pub id: ServerId,
+    pub name: String,
+    pub version: String,
+    pub server_type: ServerType,
+    pub runtime: RuntimeType,
+    pub status: ServerStatus,
+    pub memory_mb: u32,
+    pub port: u16,
+    pub directory: PathBuf,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ServerStats {
+    pub cpu_percent: f32,
+    pub memory_used_mb: u32,
+    pub players_online: u32,
+    pub tps: f32,
+}
+
+pub trait ServerRuntime {
+    type Error;
+    type Logs;
+
+    fn create_server(
+        &self,
+        server: MinecraftServer,
+    ) -> impl Future<Output = Result<ServerId, Self::Error>> + Send;
+    fn start(&self, id: &ServerId) -> impl Future<Output = Result<(), Self::Error>> + Send;
+    fn stop(&self, id: &ServerId) -> impl Future<Output = Result<(), Self::Error>> + Send;
+    fn restart(&self, id: &ServerId) -> impl Future<Output = Result<(), Self::Error>> + Send;
+    fn logs(&self, id: &ServerId) -> impl Future<Output = Result<Self::Logs, Self::Error>> + Send;
+    fn stats(&self, id: &ServerId)
+    -> impl Future<Output = Result<ServerStats, Self::Error>> + Send;
+}
