@@ -6,6 +6,9 @@ use std::thread;
 use assert_cmd::Command;
 use predicates::str::contains;
 
+mod common;
+use common::Running;
+
 const PAPER_JAR: &[u8] = b"paper-jar";
 const VANILLA_JAR: &[u8] = b"vanilla-jar";
 
@@ -119,10 +122,12 @@ fn creates_paper_server_with_downloaded_jar() {
     );
     assert!(server.join("backups").is_dir());
     assert!(server.join("logs").is_dir());
-    let metadata = std::fs::read_to_string(server.join("metadata.json")).unwrap();
-    assert!(metadata.contains(r#""server_type": "paper""#));
-    assert!(metadata.contains(r#""memory_mb": 4096"#));
-    assert!(metadata.contains(r#""status": "stopped""#));
+    assert!(!server.join("metadata.json").exists());
+    assert!(home.join("blocky.db").exists());
+    blocky(&home, &api)
+        .arg("servers")
+        .assert()
+        .stdout("survival\tPaper\t1.21.4\tStopped\t4096 MB\n");
     assert_eq!(
         std::fs::read_to_string(server.join("server/eula.txt")).unwrap(),
         "eula=true\n"
@@ -257,12 +262,7 @@ fn rejects_invalid_memory() {
 }
 
 fn fake_java() -> PathBuf {
-    let blocky = assert_cmd::cargo::cargo_bin("blocky");
-    blocky
-        .parent()
-        .unwrap()
-        .join("examples")
-        .join(format!("fake_java{}", std::env::consts::EXE_SUFFIX))
+    common::fake_java()
 }
 
 fn start(home: &Path, api: &str, name: &str) -> Command {
@@ -272,15 +272,17 @@ fn start(home: &Path, api: &str, name: &str) -> Command {
 }
 
 fn status(home: &Path, name: &str) -> String {
-    let metadata = home.join("servers").join(name).join("metadata.json");
-    let text = std::fs::read_to_string(metadata).unwrap();
-    text.split(r#""status": ""#)
-        .nth(1)
+    let output = blocky(home, "http://127.0.0.1:9")
+        .arg("servers")
+        .output()
+        .unwrap();
+    String::from_utf8(output.stdout)
         .unwrap()
-        .split('"')
-        .next()
+        .lines()
+        .map(|line| line.split('\t').collect::<Vec<_>>())
+        .find(|columns| columns[0] == name)
+        .map(|columns| columns[3].to_lowercase())
         .unwrap()
-        .to_string()
 }
 
 #[test]
@@ -456,17 +458,77 @@ fn reminds_to_restart_a_running_server() {
     create(&home, &api, "survival", "paper", "1.21.4", "4G")
         .assert()
         .success();
-    let metadata = home.join("servers/survival/metadata.json");
-    let text = std::fs::read_to_string(&metadata).unwrap();
-    std::fs::write(
-        &metadata,
-        text.replace(r#""status": "stopped""#, r#""status": "running""#),
-    )
-    .unwrap();
+    let running = Running::start(&home, "survival");
     properties(&home, &api, &["survival", "set", "pvp", "false"])
         .assert()
         .success()
         .stdout(contains("Restart survival to apply the changes"));
+    running.stop();
+}
+
+#[test]
+fn refuses_to_start_a_server_running_elsewhere() {
+    let home = home("busy");
+    let api = api();
+    create(&home, &api, "survival", "paper", "1.21.4", "4G")
+        .assert()
+        .success();
+    let running = Running::start(&home, "survival");
+    assert_eq!(status(&home, "survival"), "running");
+    start(&home, &api, "survival")
+        .assert()
+        .failure()
+        .stderr(contains(format!(
+            "server survival is already running in blocky (pid {})",
+            running.child.id()
+        )));
+    running.stop();
+    assert_eq!(status(&home, "survival"), "stopped");
+    start(&home, &api, "survival")
+        .write_stdin("stop\n")
+        .assert()
+        .success();
+}
+
+#[test]
+fn takes_over_a_server_whose_owner_died() {
+    let home = home("stale");
+    let api = api();
+    create(&home, &api, "survival", "paper", "1.21.4", "4G")
+        .assert()
+        .success();
+    let mut running = Running::start(&home, "survival");
+    running.child.kill().unwrap();
+    running.child.wait().unwrap();
+    let db = rusqlite::Connection::open(home.join("blocky.db")).unwrap();
+    db.execute("UPDATE servers SET heartbeat = heartbeat - 60", [])
+        .unwrap();
+    assert_eq!(status(&home, "survival"), "stopped");
+    start(&home, &api, "survival")
+        .write_stdin("stop\n")
+        .assert()
+        .success()
+        .stdout(contains("Stopped survival"));
+}
+
+#[test]
+fn imports_old_metadata_files_into_the_database() {
+    let home = home("import");
+    let directory = home.join("servers/legacy");
+    std::fs::create_dir_all(directory.join("server")).unwrap();
+    std::fs::write(
+        directory.join("metadata.json"),
+        format!(
+            r#"{{"id":"legacy","name":"legacy","version":"1.20.1","server_type":"vanilla","runtime":"local","status":"running","memory_mb":1024,"port":25565,"directory":{directory:?}}}"#
+        ),
+    )
+    .unwrap();
+    blocky(&home, "http://127.0.0.1:9")
+        .arg("servers")
+        .assert()
+        .success()
+        .stdout("legacy\tVanilla\t1.20.1\tStopped\t1024 MB\n");
+    assert!(!directory.join("metadata.json").exists());
 }
 
 #[test]

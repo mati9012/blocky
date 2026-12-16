@@ -168,10 +168,9 @@ fn wizard_creates_server_with_chosen_settings(cx: &mut TestAppContext) {
         std::fs::read_to_string(server.join("server/server.properties")).unwrap(),
         "gamemode=creative\ndifficulty=hard\npvp=false\nwhite-list=true\nonline-mode=true\nview-distance=12\nsimulation-distance=7\nserver-port=25565\n"
     );
-    assert!(
-        std::fs::read_to_string(server.join("metadata.json"))
-            .unwrap()
-            .contains(r#""memory_mb": 8192"#)
+    assert_eq!(
+        blocky_core::servers::list(&home).unwrap()[0].memory_mb,
+        8192
     );
 }
 

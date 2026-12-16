@@ -96,15 +96,12 @@ fn wait_until(cx: &mut TestAppContext, mut done: impl FnMut(&mut TestAppContext)
 }
 
 fn disk_status(home: &Path, name: &str) -> String {
-    let text =
-        std::fs::read_to_string(home.join("servers").join(name).join("metadata.json")).unwrap();
-    text.split(r#""status": ""#)
-        .nth(1)
+    blocky_core::servers::list(home)
         .unwrap()
-        .split('"')
-        .next()
+        .into_iter()
+        .find(|server| server.name == name)
+        .map(|server| format!("{:?}", server.status).to_lowercase())
         .unwrap()
-        .to_string()
 }
 
 #[gpui_kit::test]
@@ -233,4 +230,28 @@ fn restart_stops_and_starts_server_again(cx: &mut TestAppContext) {
     wait_until(cx, |cx| status(cx, &view) == ServerStatus::Stopped);
     assert!(!shown(cx, window, "hero-restart"));
     assert_eq!(disk_status(&home, "survival"), "stopped");
+}
+
+#[gpui_kit::test]
+fn server_running_in_another_app_is_not_started_twice(cx: &mut TestAppContext) {
+    let home = home("busy", &["survival"]);
+    let (window, view) = open(cx, &home);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    rusqlite::Connection::open(home.join("blocky.db"))
+        .unwrap()
+        .execute(
+            "UPDATE servers SET owner = 'blocky (pid 1)', heartbeat = ?1",
+            [now],
+        )
+        .unwrap();
+    click(cx, window, "start-0");
+    assert!(log_has(
+        cx,
+        &view,
+        "! server survival is already running in blocky (pid 1)"
+    ));
+    assert_eq!(label(cx, window, "start-0"), "Start");
 }

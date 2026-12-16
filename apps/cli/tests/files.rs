@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 use assert_cmd::Command;
 use predicates::str::contains;
 
+mod common;
+use common::Running;
+
 fn home(test: &str, status: &str) -> PathBuf {
     let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("files-{test}"));
     let _ = std::fs::remove_dir_all(&home);
@@ -73,12 +76,15 @@ fn lists_folders_first_and_reads_text_files() {
 
 #[test]
 fn writes_text_from_stdin_and_reminds_to_restart() {
-    let home = home("write", "running");
+    let home = home("write", "stopped");
+    std::fs::write(server(&home).join("server.jar"), "").unwrap();
+    let running = Running::start(&home, "survival");
     files(&home, &["write", "plugins/Essentials/config.yml"])
         .write_stdin("motd: welcome\n")
         .assert()
         .success()
         .stdout("Saved plugins/Essentials/config.yml\nRestart survival to apply the changes\n");
+    running.stop();
     assert_eq!(
         std::fs::read_to_string(server(&home).join("plugins/Essentials/config.yml")).unwrap(),
         "motd: welcome\n"
@@ -245,11 +251,7 @@ fn refuses_paths_outside_the_server_folder() {
         .write_stdin("{}")
         .assert()
         .failure();
-    assert!(
-        std::fs::read_to_string(home.join("servers/survival/metadata.json"))
-            .unwrap()
-            .contains("survival")
-    );
+    assert!(!home.join("servers/survival/metadata.json").exists());
 }
 
 #[cfg(unix)]

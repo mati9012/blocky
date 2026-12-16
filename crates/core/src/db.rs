@@ -1,0 +1,231 @@
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use crate::servers::Error;
+use crate::{MinecraftServer, ServerId, ServerStatus};
+
+const HEARTBEAT: Duration = Duration::from_secs(5);
+const STALE_SECONDS: i64 = 15;
+
+const MIGRATIONS: [&str; 1] = ["CREATE TABLE servers (
+    name TEXT PRIMARY KEY,
+    version TEXT NOT NULL,
+    server_type TEXT NOT NULL,
+    runtime TEXT NOT NULL,
+    status TEXT NOT NULL,
+    memory_mb INTEGER NOT NULL,
+    port INTEGER NOT NULL,
+    directory TEXT NOT NULL,
+    owner TEXT,
+    heartbeat INTEGER
+)"];
+
+pub fn open(home: &Path) -> Result<Connection, Error> {
+    std::fs::create_dir_all(home)?;
+    let mut db = Connection::open(home.join("blocky.db"))?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    db.pragma_update(None, "journal_mode", "WAL")?;
+    let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    for (index, migration) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+        let transaction = db.transaction()?;
+        transaction.execute_batch(migration)?;
+        transaction.pragma_update(None, "user_version", (index + 1) as i64)?;
+        transaction.commit()?;
+    }
+    import_metadata(home, &db)?;
+    Ok(db)
+}
+
+fn import_metadata(home: &Path, db: &Connection) -> Result<(), Error> {
+    let Ok(entries) = std::fs::read_dir(home.join("servers")) else {
+        return Ok(());
+    };
+    for entry in entries {
+        let metadata = entry?.path().join("metadata.json");
+        if !metadata.exists() {
+            continue;
+        }
+        let server: MinecraftServer = serde_json::from_slice(&std::fs::read(&metadata)?)?;
+        insert(db, &server)?;
+        std::fs::remove_file(metadata)?;
+    }
+    Ok(())
+}
+
+fn text<T: Serialize>(value: &T) -> Result<String, Error> {
+    Ok(serde_json::to_value(value)?
+        .as_str()
+        .unwrap_or_default()
+        .to_string())
+}
+
+fn parse<T: DeserializeOwned>(row: &Row, column: &str) -> rusqlite::Result<T> {
+    let value: String = row.get(column)?;
+    serde_json::from_value(serde_json::Value::String(value)).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
+    })
+}
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs() as i64)
+}
+
+fn server(row: &Row) -> rusqlite::Result<MinecraftServer> {
+    let name: String = row.get("name")?;
+    let directory: String = row.get("directory")?;
+    let mut status: ServerStatus = parse(row, "status")?;
+    let alive = row
+        .get::<_, Option<i64>>("heartbeat")?
+        .is_some_and(|beat| now() - beat <= STALE_SECONDS);
+    if !alive
+        && matches!(
+            status,
+            ServerStatus::Starting | ServerStatus::Running | ServerStatus::Stopping
+        )
+    {
+        status = ServerStatus::Stopped;
+    }
+    Ok(MinecraftServer {
+        id: ServerId(name.clone()),
+        name,
+        version: row.get("version")?,
+        server_type: parse(row, "server_type")?,
+        runtime: parse(row, "runtime")?,
+        status,
+        memory_mb: row.get("memory_mb")?,
+        port: row.get("port")?,
+        directory: directory.into(),
+    })
+}
+
+pub(crate) fn insert(db: &Connection, server: &MinecraftServer) -> Result<bool, Error> {
+    let added = db.execute(
+        "INSERT OR IGNORE INTO servers (name, version, server_type, runtime, status, memory_mb, port, directory)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            server.name,
+            server.version,
+            text(&server.server_type)?,
+            text(&server.runtime)?,
+            text(&server.status)?,
+            server.memory_mb,
+            server.port,
+            server.directory.to_string_lossy(),
+        ],
+    )?;
+    Ok(added == 1)
+}
+
+pub(crate) fn load(home: &Path, name: &str) -> Result<Option<MinecraftServer>, Error> {
+    Ok(open(home)?
+        .query_row("SELECT * FROM servers WHERE name = ?1", [name], server)
+        .optional()?)
+}
+
+pub(crate) fn list(home: &Path) -> Result<Vec<MinecraftServer>, Error> {
+    let db = open(home)?;
+    let mut query = db.prepare("SELECT * FROM servers ORDER BY name")?;
+    let servers = query.query_map([], server)?.collect::<Result<_, _>>()?;
+    Ok(servers)
+}
+
+pub(crate) fn set_status(home: &Path, name: &str, status: ServerStatus) -> Result<(), Error> {
+    open(home)?.execute(
+        "UPDATE servers SET status = ?1 WHERE name = ?2",
+        params![text(&status)?, name],
+    )?;
+    Ok(())
+}
+
+pub struct Lease {
+    home: std::path::PathBuf,
+    name: String,
+    owner: String,
+    stop: Arc<AtomicBool>,
+    beating: Option<JoinHandle<()>>,
+}
+
+pub(crate) fn claim(home: &Path, name: &str) -> Result<Lease, Error> {
+    let app = std::env::current_exe()
+        .ok()
+        .and_then(|path| {
+            path.file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| "blocky".to_string());
+    let owner = format!("{app} (pid {})", std::process::id());
+    let db = open(home)?;
+    let claimed = db.execute(
+        "UPDATE servers SET owner = ?1, heartbeat = ?2
+         WHERE name = ?3 AND (owner IS NULL OR owner = ?1 OR heartbeat IS NULL OR heartbeat < ?2 - ?4)",
+        params![owner, now(), name, STALE_SECONDS],
+    )?;
+    if claimed == 0 {
+        let holder: Option<String> = db
+            .query_row("SELECT owner FROM servers WHERE name = ?1", [name], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .flatten();
+        return Err(match holder {
+            Some(holder) => Error::Busy(name.to_string(), holder),
+            None => Error::NotFound(name.to_string()),
+        });
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let beating = {
+        let (home, name, owner, stop) = (
+            home.to_path_buf(),
+            name.to_string(),
+            owner.clone(),
+            stop.clone(),
+        );
+        std::thread::spawn(move || {
+            let mut waited = Duration::ZERO;
+            while !stop.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(100));
+                waited += Duration::from_millis(100);
+                if waited >= HEARTBEAT {
+                    waited = Duration::ZERO;
+                    if let Ok(db) = open(&home) {
+                        let _ = db.execute(
+                            "UPDATE servers SET heartbeat = ?1 WHERE name = ?2 AND owner = ?3",
+                            params![now(), name, owner],
+                        );
+                    }
+                }
+            }
+        })
+    };
+    Ok(Lease {
+        home: home.to_path_buf(),
+        name: name.to_string(),
+        owner,
+        stop,
+        beating: Some(beating),
+    })
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(beating) = self.beating.take() {
+            let _ = beating.join();
+        }
+        if let Ok(db) = open(&self.home) {
+            let _ = db.execute(
+                "UPDATE servers SET owner = NULL, heartbeat = NULL WHERE name = ?1 AND owner = ?2",
+                params![self.name, self.owner],
+            );
+        }
+    }
+}

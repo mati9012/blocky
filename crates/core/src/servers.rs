@@ -57,6 +57,10 @@ pub enum Error {
     IntoItself(String, String),
     #[error("{0} is binary or larger than 1 MB, download it instead")]
     NotText(String),
+    #[error("server {0} is already running in {1}")]
+    Busy(String, String),
+    #[error(transparent)]
+    Database(#[from] rusqlite::Error),
     #[error(transparent)]
     Http(#[from] reqwest::Error),
     #[error(transparent)]
@@ -194,7 +198,7 @@ pub async fn create(
         return Err(Error::InvalidName);
     }
     let directory = home.join("servers").join(&new.name);
-    if directory.exists() {
+    if directory.exists() || crate::db::load(home, &new.name)?.is_some() {
         return Err(Error::AlreadyExists(new.name));
     }
     let client = reqwest::Client::builder().user_agent(USER_AGENT).build()?;
@@ -227,12 +231,15 @@ pub async fn create(
         port: DEFAULT_PORT,
         directory: directory.clone(),
     };
-    save(&server)?;
+    if !crate::db::insert(&crate::db::open(home)?, &server)? {
+        return Err(Error::AlreadyExists(server.name));
+    }
     Ok(server)
 }
 
 pub async fn start(home: &Path, name: &str, java: &Path) -> Result<(), Error> {
     let mut server = prepare(home, name, java)?;
+    let _lease = crate::db::claim(home, name)?;
     let (sender, mut input) = tokio::sync::mpsc::unbounded_channel();
     std::thread::spawn(move || {
         for line in std::io::stdin().lines().map_while(Result::ok) {
@@ -250,7 +257,7 @@ pub async fn start(home: &Path, name: &str, java: &Path) -> Result<(), Error> {
             .spawn()?;
         let mut console = child.stdin.take().expect("piped stdin");
         server.status = ServerStatus::Running;
-        save(&server)?;
+        save(home, &server)?;
         let mut restarting = false;
         let status = loop {
             tokio::select! {
@@ -273,7 +280,7 @@ pub async fn start(home: &Path, name: &str, java: &Path) -> Result<(), Error> {
         } else {
             ServerStatus::Crashed
         };
-        save(&server)?;
+        save(home, &server)?;
         return if status.success() {
             Ok(())
         } else {
@@ -297,19 +304,14 @@ pub(crate) fn prepare(home: &Path, name: &str, java: &Path) -> Result<MinecraftS
 }
 
 pub(crate) fn load(home: &Path, name: &str) -> Result<MinecraftServer, Error> {
-    let metadata = home.join("servers").join(name).join("metadata.json");
-    if !valid_name(name) || !metadata.exists() {
+    if !valid_name(name) {
         return Err(Error::NotFound(name.to_string()));
     }
-    Ok(serde_json::from_slice(&std::fs::read(metadata)?)?)
+    crate::db::load(home, name)?.ok_or_else(|| Error::NotFound(name.to_string()))
 }
 
-pub(crate) fn save(server: &MinecraftServer) -> Result<(), Error> {
-    std::fs::write(
-        server.directory.join("metadata.json"),
-        serde_json::to_vec_pretty(server)?,
-    )?;
-    Ok(())
+pub(crate) fn save(home: &Path, server: &MinecraftServer) -> Result<(), Error> {
+    crate::db::set_status(home, &server.name, server.status)
 }
 
 pub async fn versions(sources: &Sources, server_type: ServerType) -> Result<Vec<String>, Error> {
@@ -361,18 +363,7 @@ pub async fn versions(sources: &Sources, server_type: ServerType) -> Result<Vec<
 }
 
 pub fn list(home: &Path) -> Result<Vec<MinecraftServer>, Error> {
-    let Ok(entries) = std::fs::read_dir(home.join("servers")) else {
-        return Ok(Vec::new());
-    };
-    let mut servers = Vec::new();
-    for entry in entries {
-        let metadata = entry?.path().join("metadata.json");
-        if metadata.exists() {
-            servers.push(serde_json::from_slice(&std::fs::read(metadata)?)?);
-        }
-    }
-    servers.sort_by(|a: &MinecraftServer, b| a.name.cmp(&b.name));
-    Ok(servers)
+    crate::db::list(home)
 }
 
 fn valid_name(name: &str) -> bool {

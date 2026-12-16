@@ -1,15 +1,18 @@
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::db::{Lease, claim};
 use crate::servers::{Error, prepare, save};
 use crate::{MinecraftServer, ServerStatus};
 
 pub struct ServerProcess {
+    home: PathBuf,
     server: MinecraftServer,
+    _lease: Lease,
     child: Child,
     stdin: ChildStdin,
     lines: Receiver<String>,
@@ -18,6 +21,7 @@ pub struct ServerProcess {
 
 pub fn launch(home: &Path, name: &str, java: &Path) -> Result<ServerProcess, Error> {
     let mut server = prepare(home, name, java)?;
+    let lease = claim(home, name)?;
     let mut child = Command::new(java)
         .arg(format!("-Xmx{}M", server.memory_mb))
         .args(["-jar", "server.jar", "nogui"])
@@ -43,9 +47,11 @@ pub fn launch(home: &Path, name: &str, java: &Path) -> Result<ServerProcess, Err
     }
     let stdin = child.stdin.take().expect("piped stdin");
     server.status = ServerStatus::Starting;
-    save(&server)?;
+    save(home, &server)?;
     Ok(ServerProcess {
+        home: home.to_path_buf(),
         server,
+        _lease: lease,
         child,
         stdin,
         lines,
@@ -111,6 +117,6 @@ impl ServerProcess {
 
     fn set_status(&mut self, status: ServerStatus) -> Result<(), Error> {
         self.server.status = status;
-        save(&self.server)
+        save(&self.home, &self.server)
     }
 }

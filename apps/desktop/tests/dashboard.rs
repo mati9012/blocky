@@ -292,8 +292,8 @@ fn nest_lists_servers_from_home(cx: &mut TestAppContext) {
         window.render_frame(cx);
         for (i, (name, status)) in [
             ("creative", "Offline"),
-            ("modded", "Starting..."),
-            ("survival", "Online"),
+            ("modded", "Offline"),
+            ("survival", "Offline"),
         ]
         .into_iter()
         .enumerate()
