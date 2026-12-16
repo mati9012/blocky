@@ -196,3 +196,41 @@ fn quitting_stops_running_servers(cx: &mut TestAppContext) {
     cx.quit();
     assert_eq!(disk_status(&home, "survival"), "stopped");
 }
+
+fn shown(cx: &mut TestAppContext, window: WindowHandle<Root>, id: &'static str) -> bool {
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.try_find(id).is_some()
+    })
+    .unwrap()
+}
+
+fn log_count(cx: &mut TestAppContext, view: &Entity<Blocky>, text: &str) -> usize {
+    cx.read(|cx| {
+        view.read(cx)
+            .log()
+            .filter(|line| line.contains(text))
+            .count()
+    })
+}
+
+#[gpui_kit::test]
+fn restart_stops_and_starts_server_again(cx: &mut TestAppContext) {
+    let home = home("restart", &["survival"]);
+    let (window, view) = open(cx, &home);
+    assert!(!shown(cx, window, "hero-restart"));
+    click(cx, window, "start-0");
+    wait_until(cx, |cx| status(cx, &view) == ServerStatus::Running);
+    click(cx, window, "hero-restart");
+    assert!(log_has(cx, &view, "Restarting survival"));
+    wait_until(cx, |cx| {
+        log_count(cx, &view, "Done (") == 2 && status(cx, &view) == ServerStatus::Running
+    });
+    assert!(log_has(cx, &view, "Stopping the server"));
+    assert_eq!(disk_status(&home, "survival"), "running");
+    assert!(shown(cx, window, "hero-restart"));
+    click(cx, window, "hero-power");
+    wait_until(cx, |cx| status(cx, &view) == ServerStatus::Stopped);
+    assert!(!shown(cx, window, "hero-restart"));
+    assert_eq!(disk_status(&home, "survival"), "stopped");
+}

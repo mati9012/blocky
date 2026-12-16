@@ -834,6 +834,7 @@ dependencies = [
  "assert_cmd",
  "blocky-core",
  "clap",
+ "flate2",
  "predicates",
  "tokio",
 ]
@@ -842,6 +843,7 @@ dependencies = [
 name = "blocky-core"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "reqwest",
  "serde",
  "serde_json",
@@ -855,6 +857,7 @@ version = "0.1.0"
 dependencies = [
  "assert_cmd",
  "blocky-core",
+ "flate2",
  "gpui-kit",
  "tokio",
 ]

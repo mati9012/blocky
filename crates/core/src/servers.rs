@@ -2,6 +2,7 @@ use std::path::Path;
 use std::process::Stdio;
 
 use serde::Deserialize;
+use tokio::io::AsyncWriteExt;
 
 use crate::{MinecraftServer, RuntimeType, ServerId, ServerStatus, ServerType};
 
@@ -42,6 +43,8 @@ pub enum Error {
         value: String,
         expected: &'static str,
     },
+    #[error("server {0} has no log file {1}")]
+    LogNotFound(String, String),
     #[error(transparent)]
     Http(#[from] reqwest::Error),
     #[error(transparent)]
@@ -218,30 +221,52 @@ pub async fn create(
 
 pub async fn start(home: &Path, name: &str, java: &Path) -> Result<(), Error> {
     let mut server = prepare(home, name, java)?;
-    let mut child = tokio::process::Command::new(java)
-        .arg(format!("-Xmx{}M", server.memory_mb))
-        .args(["-jar", "server.jar", "nogui"])
-        .current_dir(server.directory.join("server"))
-        .stdin(Stdio::inherit())
-        .spawn()?;
-    server.status = ServerStatus::Running;
-    save(&server)?;
-    let status = loop {
-        tokio::select! {
-            status = child.wait() => break status?,
-            _ = tokio::signal::ctrl_c() => {}
+    let (sender, mut input) = tokio::sync::mpsc::unbounded_channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            if sender.send(line).is_err() {
+                break;
+            }
         }
-    };
-    server.status = if status.success() {
-        ServerStatus::Stopped
-    } else {
-        ServerStatus::Crashed
-    };
-    save(&server)?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(Error::Crashed(server.name, status))
+    });
+    loop {
+        let mut child = tokio::process::Command::new(java)
+            .arg(format!("-Xmx{}M", server.memory_mb))
+            .args(["-jar", "server.jar", "nogui"])
+            .current_dir(server.directory.join("server"))
+            .stdin(Stdio::piped())
+            .spawn()?;
+        let mut console = child.stdin.take().expect("piped stdin");
+        server.status = ServerStatus::Running;
+        save(&server)?;
+        let mut restarting = false;
+        let status = loop {
+            tokio::select! {
+                status = child.wait() => break status?,
+                Some(line) = input.recv() => {
+                    let restart = line.trim() == "restart";
+                    restarting |= restart;
+                    let command = if restart { "stop" } else { &line };
+                    let _ = console.write_all(format!("{command}\n").as_bytes()).await;
+                }
+                _ = tokio::signal::ctrl_c() => {}
+            }
+        };
+        if restarting && status.success() {
+            println!("Restarting {}", server.name);
+            continue;
+        }
+        server.status = if status.success() {
+            ServerStatus::Stopped
+        } else {
+            ServerStatus::Crashed
+        };
+        save(&server)?;
+        return if status.success() {
+            Ok(())
+        } else {
+            Err(Error::Crashed(server.name, status))
+        };
     }
 }
 

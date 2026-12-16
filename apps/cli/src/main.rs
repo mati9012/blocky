@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use blocky_core::properties;
 use blocky_core::servers::{self, GameSettings, MOJANG_API, NewServer, PAPER_API, Sources};
 use blocky_core::{ServerStatus, ServerType};
+use blocky_core::{logs, properties};
 use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
@@ -33,7 +33,9 @@ enum Command {
         #[arg(long = "type", value_enum)]
         kind: Kind,
     },
-    #[command(about = "Run a server with its console attached; Ctrl+C stops it")]
+    #[command(
+        about = "Run a server with its console attached; type restart to restart it, Ctrl+C stops it"
+    )]
     Start {
         name: String,
         #[arg(
@@ -47,6 +49,13 @@ enum Command {
         name: String,
         #[command(subcommand)]
         action: Option<PropertiesAction>,
+    },
+    #[command(about = "Print a server's Minecraft log, latest.log by default")]
+    Logs {
+        name: String,
+        file: Option<String>,
+        #[arg(long, conflicts_with = "file", help = "List log files, newest first")]
+        list: bool,
     },
 }
 
@@ -194,6 +203,19 @@ async fn run(
         Command::Start { name, java } => {
             servers::start(home, &name, &blocky_core::java::find(java)).await?;
             println!("Stopped {name}");
+        }
+        Command::Logs {
+            name, list: true, ..
+        } => {
+            for file in logs::list(home, &name)? {
+                println!("{file}");
+            }
+        }
+        Command::Logs { name, file, .. } => {
+            print!(
+                "{}",
+                logs::read(home, &name, file.as_deref().unwrap_or(logs::LATEST))?
+            );
         }
         Command::Properties { name, action: None } => {
             for (key, value) in properties::read(home, &name)? {

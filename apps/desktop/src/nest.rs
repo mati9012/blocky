@@ -279,10 +279,7 @@ fn sidebar(view: &Blocky, p: &Palette, dark: bool, cx: &mut Context<Blocky>) -> 
                             .child(count.to_string()),
                     )
                 })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.page = page;
-                    cx.notify();
-                }))
+                .on_click(cx.listener(move |this, _, _, cx| this.go(page, cx)))
         }))
         .child(div().flex_1())
         .child(pro_card(p))
@@ -621,6 +618,21 @@ fn hero(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> ObservedElement
                                 cx.listener(move |this, _, _, cx| this.toggle_power(&target, cx)),
                             )
                         }))
+                        .children(
+                            first
+                                .filter(|server| {
+                                    view.is_running(&server.name)
+                                        && server.status != ServerStatus::Stopping
+                                })
+                                .map(|server| {
+                                    let target = server.name.clone();
+                                    action("hero-restart", "Restart", IconName::RotateCw).on_click(
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.restart(&target, cx)
+                                        }),
+                                    )
+                                }),
+                        )
                         .child(
                             action("hero-manage", "Manage", IconName::Settings).on_click(
                                 cx.listener(|this, _, window, cx| this.open_editor(window, cx)),
@@ -1114,10 +1126,7 @@ fn quick_actions(p: &Palette, cx: &mut Context<Blocky>) -> ObservedElement<State
             .child(label)
             .on_click(cx.listener(move |this, _, window, cx| match page {
                 Some(Page::Create) => this.open_wizard(window, cx),
-                Some(page) => {
-                    this.page = page;
-                    cx.notify();
-                }
+                Some(page) => this.go(page, cx),
                 None => {}
             }))
     };
@@ -1222,12 +1231,8 @@ fn activity(p: &Palette, cx: &mut Context<Blocky>) -> ObservedElement<Stateful<D
                 .items_center()
                 .child(title("Recent Activity").flex_1())
                 .child(
-                    link("activity-view-all", "View all", p).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.page = Page::Activity;
-                            cx.notify();
-                        },
-                    )),
+                    link("activity-view-all", "View all", p)
+                        .on_click(cx.listener(|this, _, _, cx| this.go(Page::Activity, cx))),
                 ),
         )
         .child(

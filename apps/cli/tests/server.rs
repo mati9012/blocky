@@ -468,3 +468,105 @@ fn reminds_to_restart_a_running_server() {
         .success()
         .stdout(contains("Restart survival to apply the changes"));
 }
+
+#[test]
+fn restart_typed_in_console_restarts_server() {
+    let home = home("restart");
+    let api = api();
+    create(&home, &api, "survival", "paper", "1.21.4", "4G")
+        .assert()
+        .success();
+    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("blocky"))
+        .arg("--home")
+        .arg(&home)
+        .args(["--paper-api", &api, "--mojang-api", &api])
+        .args(["start", "survival", "--java"])
+        .arg(fake_java())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut wait_for = |text: &str| {
+        let mut seen = Vec::new();
+        for line in output.by_ref() {
+            let line = line.unwrap();
+            seen.push(line.clone());
+            if line.contains(text) {
+                return seen;
+            }
+        }
+        panic!("{text} never printed, got {seen:?}");
+    };
+    wait_for("Done (");
+    writeln!(stdin, "restart").unwrap();
+    let restarting = wait_for("Restarting survival");
+    assert!(restarting.iter().any(|line| line == "Stopping the server"));
+    assert!(
+        !restarting
+            .iter()
+            .any(|line| line.contains("command: restart"))
+    );
+    wait_for("Done (");
+    writeln!(stdin, "stop").unwrap();
+    wait_for("Stopped survival");
+    assert!(child.wait().unwrap().success());
+    assert_eq!(status(&home, "survival"), "stopped");
+}
+
+fn gzip(text: &str) -> Vec<u8> {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(text.as_bytes()).unwrap();
+    encoder.finish().unwrap()
+}
+
+#[test]
+fn lists_and_prints_minecraft_logs() {
+    let home = home("logs");
+    let api = api();
+    for name in ["survival", "creative"] {
+        create(&home, &api, name, "paper", "1.21.4", "4G")
+            .assert()
+            .success();
+    }
+    let logs = home.join("servers/survival/server/logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(logs.join("latest.log"), "[12:00:00] Done (1.2s)!\n").unwrap();
+    std::fs::write(logs.join("2026-12-14-1.log.gz"), gzip("old day\n")).unwrap();
+    std::fs::write(logs.join("2026-12-15-2.log.gz"), gzip("second run\n")).unwrap();
+    std::fs::write(logs.join("2026-12-15-10.log.gz"), gzip("tenth run\n")).unwrap();
+    std::fs::write(logs.join("notes.txt"), "not a log").unwrap();
+    let logs = |args: &[&str]| {
+        let mut command = blocky(&home, &api);
+        command.arg("logs").args(args);
+        command
+    };
+    logs(&["survival", "--list"])
+        .assert()
+        .success()
+        .stdout("latest.log\n2026-12-15-10.log.gz\n2026-12-15-2.log.gz\n2026-12-14-1.log.gz\n");
+    logs(&["survival"])
+        .assert()
+        .success()
+        .stdout("[12:00:00] Done (1.2s)!\n");
+    logs(&["survival", "2026-12-15-2.log.gz"])
+        .assert()
+        .success()
+        .stdout("second run\n");
+    logs(&["survival", "../../metadata.json"])
+        .assert()
+        .failure()
+        .stderr(contains(
+            "server survival has no log file ../../metadata.json",
+        ));
+    logs(&["creative", "--list"]).assert().success().stdout("");
+    logs(&["creative"])
+        .assert()
+        .failure()
+        .stderr(contains("server creative has no log file latest.log"));
+    logs(&["nope"])
+        .assert()
+        .failure()
+        .stderr(contains("server nope not found"));
+}

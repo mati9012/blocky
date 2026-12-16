@@ -1,3 +1,4 @@
+mod activity;
 mod create;
 mod dashboard;
 mod draw;
@@ -5,7 +6,7 @@ mod nest;
 mod properties;
 
 use std::borrow::Cow;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -175,6 +176,8 @@ pub struct Blocky {
     _quit: Subscription,
     pub wizard: Option<create::Wizard>,
     pub editor: Option<properties::Editor>,
+    pub viewer: Option<activity::Viewer>,
+    restarting: HashSet<String>,
     home: PathBuf,
     sources: Sources,
     command: Entity<InputState>,
@@ -222,6 +225,8 @@ impl Blocky {
             servers: blocky_core::servers::list(home).unwrap_or_default(),
             wizard: None,
             editor: None,
+            viewer: None,
+            restarting: HashSet::new(),
             home: home.to_path_buf(),
             sources,
             command,
@@ -288,6 +293,22 @@ impl Blocky {
         cx.notify();
     }
 
+    pub fn restart(&mut self, name: &str, cx: &mut Context<Self>) {
+        if let Some(process) = self.processes.get_mut(name)
+            && process.status() != ServerStatus::Stopping
+        {
+            match process.stop() {
+                Ok(()) => {
+                    self.restarting.insert(name.to_string());
+                    self.push_log(name, format!("Restarting {name}"));
+                }
+                Err(error) => self.push_log(name, format!("! {error}")),
+            }
+        }
+        self.poll(cx);
+        cx.notify();
+    }
+
     fn poll(&mut self, cx: &mut Context<Self>) {
         let mut changed = false;
         let mut updates = Vec::new();
@@ -307,10 +328,25 @@ impl Blocky {
             }
             if exited {
                 self.processes.remove(&name);
+                if self.restarting.remove(&name) && status == ServerStatus::Stopped {
+                    self.relaunch(&name);
+                }
             }
         }
         if changed {
             cx.notify();
+        }
+    }
+
+    fn relaunch(&mut self, name: &str) {
+        match blocky_core::process::launch(&self.home, name, &self.java) {
+            Ok(process) => {
+                if let Some(server) = self.servers.iter_mut().find(|server| server.name == name) {
+                    server.status = process.status();
+                }
+                self.processes.insert(name.to_string(), process);
+            }
+            Err(error) => self.push_log(name, format!("! {error}")),
         }
     }
 
@@ -561,10 +597,7 @@ impl Blocky {
                             .hover(move |s| s.text_color(text).bg(track))
                     })
                     .child(Icon::new(page.icon()).size(px(20.)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.page = page;
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| this.go(page, cx)))
             }))
             .child(div().flex_1())
             .child(self.theme_toggle(p, dark, cx))
@@ -608,6 +641,7 @@ impl Render for Blocky {
             Page::Servers => nest::servers_page(self, &p, cx).into_any_element(),
             Page::Create => create::render(self, &p, cx).into_any_element(),
             Page::Properties => properties::render(self, &p, cx),
+            Page::Activity => activity::render(self, &p, cx),
             page => div()
                 .p(px(28.))
                 .text_size(px(30.))
