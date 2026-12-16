@@ -29,7 +29,7 @@ impl FromRequestParts<Shared> for User {
 
 pub fn routes() -> Router<Shared> {
     Router::new()
-        .route("/api/v1/servers", get(list))
+        .route("/api/v1/servers", get(list).post(crate::create::create))
         .route("/api/v1/servers/{name}", get(one))
         .route("/api/v1/servers/{name}/{action}", post(act))
         .route("/ws/servers/{name}", get(console))
@@ -55,13 +55,21 @@ fn find(app: &Shared, name: &str) -> Result<MinecraftServer, Failure> {
 
 async fn list(_: User, State(app): State<Shared>) -> Result<Json<Value>, Failure> {
     let servers = servers::list(&app.home)?;
+    let mut pending: Vec<_> = crate::create::pending(&app).into_iter().collect();
+    pending.sort();
     let supervisor = app.supervisor.lock().expect("supervisor lock");
-    Ok(Json(
-        servers
-            .iter()
-            .map(|server| view(server, &supervisor))
-            .collect(),
-    ))
+    let mut views: Vec<Value> = servers
+        .iter()
+        .map(|server| view(server, &supervisor))
+        .collect();
+    views.extend(pending.into_iter().map(|(name, error)| {
+        json!({
+            "name": name,
+            "status": if error.is_some() { "error" } else { "creating" },
+            "error": error,
+        })
+    }));
+    Ok(Json(Value::Array(views)))
 }
 
 async fn one(

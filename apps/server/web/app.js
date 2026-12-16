@@ -63,6 +63,7 @@ const LABELS = {
 };
 const KINDS = { paper: "Paper", vanilla: "Vanilla", purpur: "Purpur", fabric: "Fabric", forge: "Forge", neoforge: "NeoForge" };
 let socket = null;
+let refresh = null;
 
 function element(tag, properties = {}, children = []) {
   const node = Object.assign(document.createElement(tag), properties);
@@ -91,12 +92,82 @@ async function showServers() {
   for (const server of servers) {
     const status = element("span");
     pill(status, server.status);
-    list.append(element("a", { className: "row", href: `#/servers/${server.name}`, id: `server-${server.name}` }, [
+    const detail = server.error
+      ? element("span", { className: "error-text", textContent: server.error })
+      : element("span", { className: "muted", textContent: server.type ? `${KINDS[server.type]} · ${server.version}` : "" });
+    const ready = !["creating", "error"].includes(server.status) || server.type;
+    list.append(element(ready ? "a" : "div", { className: "row", href: `#/servers/${server.name}`, id: `server-${server.name}` }, [
       element("span", { className: "name", textContent: server.name }),
-      element("span", { className: "muted", textContent: `${KINDS[server.type]} · ${server.version}` }),
+      detail,
       status,
     ]));
   }
+  if (servers.some((server) => server.status === "creating")) {
+    refresh = setTimeout(route, 1000);
+  }
+}
+
+async function loadVersions() {
+  const select = document.getElementById("create-version");
+  const type = document.querySelector("input[name=type]:checked").value;
+  select.replaceChildren(element("option", { value: "", textContent: "Loading versions..." }));
+  select.disabled = true;
+  try {
+    const versions = await api(`/versions?type=${type}`);
+    select.replaceChildren(...versions.map((version) => element("option", { value: version, textContent: version })));
+    select.disabled = false;
+    await checkJava();
+  } catch (error) {
+    select.replaceChildren(element("option", { value: "", textContent: error.message }));
+  }
+}
+
+async function checkJava() {
+  const version = value("create-version");
+  const line = document.getElementById("create-java");
+  if (!version) return;
+  const java = await api(`/java?minecraft=${encodeURIComponent(version)}`);
+  line.textContent = java.found === null
+    ? `Java ${java.needed} needed, Java not found`
+    : java.found >= java.needed
+      ? `Java ${java.found} found, Minecraft ${version} needs Java ${java.needed}`
+      : `Java ${java.found} found, but Minecraft ${version} needs Java ${java.needed}`;
+}
+
+function showCreate() {
+  content("create-view");
+  for (const radio of document.querySelectorAll("input[name=type]")) {
+    radio.addEventListener("change", loadVersions);
+  }
+  document.getElementById("create-version").addEventListener("change", checkJava);
+  const checked = (id) => document.getElementById(id).checked;
+  document.getElementById("create-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const error = document.getElementById("create-error");
+    error.textContent = "";
+    try {
+      await api("/servers", {
+        name: value("create-name"),
+        type: document.querySelector("input[name=type]:checked").value,
+        version: value("create-version"),
+        memory_mb: Number(value("create-memory")),
+        eula: checked("create-eula"),
+        settings: {
+          gamemode: value("create-gamemode"),
+          difficulty: value("create-difficulty"),
+          pvp: checked("create-pvp"),
+          whitelist: checked("create-whitelist"),
+          online_mode: checked("create-online-mode"),
+          view_distance: Number(value("create-view-distance")),
+          simulation_distance: Number(value("create-simulation-distance")),
+        },
+      });
+      location.hash = "#/servers";
+    } catch (failure) {
+      error.textContent = failure.message;
+    }
+  });
+  loadVersions();
 }
 
 function actionsFor(status) {
@@ -166,9 +237,11 @@ async function route() {
     socket.close();
     socket = null;
   }
+  clearTimeout(refresh);
   const [, page, name] = location.hash.split("/");
   try {
-    if (page === "servers" && name) await showServer(decodeURIComponent(name));
+    if (page === "create") showCreate();
+    else if (page === "servers" && name) await showServer(decodeURIComponent(name));
     else await showServers();
   } catch (error) {
     if (error.message === "Sign in first") return boot();

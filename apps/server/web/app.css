@@ -29,6 +29,8 @@ input { font: inherit; font-size: 15px; color: var(--text); background: var(--bg
 input:focus { outline: 2px solid var(--accent); border-color: transparent; }
 button { font: inherit; font-weight: 700; color: white; background: var(--accent); border: 0; border-radius: 12px; padding: 12px 20px; cursor: pointer; }
 button:hover { opacity: .88; }
+a.button { font-weight: 700; color: white; background: var(--accent); border-radius: 12px; padding: 12px 20px; text-decoration: none; }
+a.button:hover { opacity: .88; }
 button:disabled { opacity: .5; cursor: default; }
 button.ghost { background: transparent; color: var(--muted); padding: 8px 12px; }
 button.ghost:hover { color: var(--text); background: var(--track); }
@@ -60,3 +62,16 @@ button.ghost:hover { color: var(--text); background: var(--track); }
 .command { display: flex; gap: 8px; }
 .command input { flex: 1; }
 .empty { padding: 20px; color: var(--muted); }
+select { font: inherit; font-size: 15px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+h2 { margin: 0; font-size: 17px; font-weight: 700; }
+.create { display: flex; flex-direction: column; gap: 20px; max-width: 980px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.section { display: flex; flex-direction: column; gap: 14px; }
+.field { display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--muted); }
+.choices { display: flex; gap: 8px; }
+.choice { flex-direction: row; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--text); font-size: 15px; cursor: pointer; }
+.choice:has(input:checked) { border-color: var(--accent); background: var(--track); }
+.check { flex-direction: row; align-items: center; gap: 10px; color: var(--text); font-size: 15px; }
+.check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.check a { color: var(--strong); }
+.row .error-text { color: var(--warn); font-size: 13px; }

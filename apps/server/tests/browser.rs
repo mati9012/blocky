@@ -3,7 +3,7 @@ mod common;
 use std::time::Duration;
 
 use chromiumoxide::{Browser, BrowserConfig, Page};
-use common::{PASSWORD, Panel, add_server, create_admin, home};
+use common::{PASSWORD, Panel, add_server, create_admin, fake_api, home};
 use futures_util::StreamExt;
 
 async fn browser(home: &std::path::Path) -> Browser {
@@ -120,15 +120,53 @@ async fn administrator_runs_a_server_from_the_console_page() {
 }
 
 async fn wait_for_text(page: &Page, selector: &str, expected: &str) {
+    let mut current = None;
     for _ in 0..100 {
-        if text(page, selector).await.contains(expected) {
+        current = match page.find_element(selector).await {
+            Ok(element) => element.inner_text().await.ok().flatten(),
+            Err(_) => None,
+        };
+        if current
+            .as_deref()
+            .is_some_and(|text| text.contains(expected))
+        {
             return;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let log = text(page, "#console-log").await;
-    panic!(
-        "{selector} never contained {expected}, has {:?}, log {log}",
-        text(page, selector).await
+    panic!("{selector} never contained {expected}, has {current:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn administrator_creates_a_server_with_the_wizard() {
+    let home = home("browser-create");
+    let panel = Panel::start_with(&home, &fake_api());
+    create_admin(&panel).await;
+    let mut chrome = browser(&home).await;
+    let page = chrome.new_page(panel.url.as_str()).await.unwrap();
+    fill(&page, "#login-username", "admin").await;
+    fill(&page, "#login-password", PASSWORD).await;
+    click(&page, "#login-submit").await;
+    assert_eq!(text(&page, "#server-list .empty").await, "No servers yet");
+    click(&page, "#new-server").await;
+    wait_for_text(
+        &page,
+        "#create-java",
+        "Java 21 found, but Minecraft 26.1.2 needs Java 25",
+    )
+    .await;
+    fill(&page, "#create-name", "smp").await;
+    click(&page, "#create-submit").await;
+    assert_eq!(
+        text(&page, "#create-error").await,
+        "Accept the Minecraft EULA to continue"
     );
+    page.evaluate("document.getElementById('create-version').value = '1.21.4'")
+        .await
+        .unwrap();
+    click(&page, "#create-eula").await;
+    click(&page, "#create-submit").await;
+    wait_for_text(&page, "#server-smp .pill", "Offline").await;
+    assert!(home.join("servers/smp/server/server.jar").exists());
+    chrome.close().await.unwrap();
 }

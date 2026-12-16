@@ -83,7 +83,8 @@ pub struct NewServer {
     pub settings: GameSettings,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Gamemode {
     Survival,
     Creative,
@@ -91,7 +92,8 @@ pub enum Gamemode {
     Spectator,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Difficulty {
     Peaceful,
     Easy,
@@ -99,7 +101,8 @@ pub enum Difficulty {
     Hard,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(default)]
 pub struct GameSettings {
     pub gamemode: Gamemode,
     pub difficulty: Difficulty,
@@ -366,7 +369,7 @@ pub fn list(home: &Path) -> Result<Vec<MinecraftServer>, Error> {
     crate::db::list(home)
 }
 
-fn valid_name(name: &str) -> bool {
+pub fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name
             .chars()

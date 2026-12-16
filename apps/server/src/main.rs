@@ -1,6 +1,8 @@
 mod auth;
+mod create;
 mod servers;
 
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -13,7 +15,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use blocky_core::servers::Error;
+use blocky_core::servers::{Error, MOJANG_API, PAPER_API, Sources};
 use blocky_core::supervisor::{Event, Supervisor};
 use clap::Parser;
 use serde::Deserialize;
@@ -34,6 +36,10 @@ struct Args {
         help = "Java executable [default: $JAVA_HOME/bin/java, then java]"
     )]
     java: Option<PathBuf>,
+    #[arg(long, default_value = PAPER_API)]
+    paper_api: String,
+    #[arg(long, default_value = MOJANG_API)]
+    mojang_api: String,
 }
 
 const POLL: Duration = Duration::from_millis(100);
@@ -43,6 +49,8 @@ struct App {
     home: PathBuf,
     supervisor: Mutex<Supervisor>,
     events: broadcast::Sender<Event>,
+    sources: Sources,
+    pending: Mutex<HashMap<String, Option<String>>>,
     setup_code: Mutex<Option<String>>,
     limiter: auth::Limiter,
 }
@@ -78,7 +86,11 @@ async fn main() -> std::process::ExitCode {
         return std::process::ExitCode::FAILURE;
     };
     let java = blocky_core::java::find(args.java);
-    match serve(home, java, &args.host, args.port).await {
+    let sources = Sources {
+        paper: args.paper_api,
+        mojang: args.mojang_api,
+    };
+    match serve(home, java, sources, &args.host, args.port).await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error}");
@@ -87,7 +99,13 @@ async fn main() -> std::process::ExitCode {
     }
 }
 
-async fn serve(home: PathBuf, java: PathBuf, host: &str, port: u16) -> Result<(), Error> {
+async fn serve(
+    home: PathBuf,
+    java: PathBuf,
+    sources: Sources,
+    host: &str,
+    port: u16,
+) -> Result<(), Error> {
     let code = (!auth::has_users(&home)?).then(auth::setup_code);
     let listener = tokio::net::TcpListener::bind((host, port)).await?;
     println!(
@@ -104,6 +122,8 @@ async fn serve(home: PathBuf, java: PathBuf, host: &str, port: u16) -> Result<()
     let app = Arc::new(App {
         supervisor: Mutex::new(Supervisor::new(&home, java)),
         events: broadcast::channel(1024).0,
+        sources,
+        pending: Mutex::new(HashMap::new()),
         home,
         setup_code: Mutex::new(code),
         limiter: auth::Limiter::default(),
@@ -183,6 +203,7 @@ fn router(app: Shared) -> Router {
         .route("/api/v1/login", post(login))
         .route("/api/v1/logout", post(logout))
         .merge(servers::routes())
+        .merge(create::routes())
         .layer(middleware::from_fn(same_origin))
         .with_state(app)
 }

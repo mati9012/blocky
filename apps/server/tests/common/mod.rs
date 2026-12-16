@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
@@ -38,9 +39,14 @@ pub struct Panel {
 
 impl Panel {
     pub fn start(home: &Path) -> Panel {
+        Panel::start_with(home, "http://127.0.0.1:9")
+    }
+
+    pub fn start_with(home: &Path, api: &str) -> Panel {
         let mut child = Command::new(assert_cmd::cargo::cargo_bin("blocky-server"))
             .arg("--home")
             .arg(home)
+            .args(["--paper-api", api, "--mojang-api", api])
             .args(["--host", "127.0.0.1", "--port", "0", "--java"])
             .arg(fake_java())
             .stdout(Stdio::piped())
@@ -95,4 +101,57 @@ pub async fn create_admin(panel: &Panel) -> reqwest::Client {
         .unwrap();
     assert_eq!(response.status(), 200);
     client
+}
+
+pub fn fake_api() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let routes: Vec<(String, Vec<u8>)> = vec![
+        (
+            "/v3/projects/paper".into(),
+            br#"{"versions":{"1.21":["1.21.4","1.21"],"26.1":["26.1.2"]}}"#.to_vec(),
+        ),
+        (
+            "/v3/projects/paper/versions/1.21.4/builds/latest".into(),
+            format!(r#"{{"downloads":{{"server:default":{{"url":"{base}/paper.jar"}}}}}}"#)
+                .into_bytes(),
+        ),
+        ("/paper.jar".into(), b"paper-jar".to_vec()),
+        (
+            "/mc/game/version_manifest_v2.json".into(),
+            format!(
+                r#"{{"versions":[{{"id":"1.21.4","type":"release","url":"{base}/1.21.4.json"}}]}}"#
+            )
+            .into_bytes(),
+        ),
+    ];
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut request = String::new();
+            reader.read_line(&mut request).unwrap();
+            let path = request
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or_default()
+                .to_string();
+            let mut header = String::new();
+            while reader.read_line(&mut header).unwrap() > 2 {
+                header.clear();
+            }
+            let (status, body) = routes
+                .iter()
+                .find(|(route, _)| *route == path)
+                .map_or(("404 Not Found", &[][..]), |(_, body)| {
+                    ("200 OK", &body[..])
+                });
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(head.as_bytes()).unwrap();
+            stream.write_all(body).unwrap();
+        }
+    });
+    base
 }
