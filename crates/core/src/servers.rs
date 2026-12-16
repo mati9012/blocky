@@ -249,6 +249,8 @@ pub async fn start(home: &Path, name: &str, java: &Path) -> Result<(), Error> {
         }
     });
     loop {
+        server.status = ServerStatus::Running;
+        save(home, &server)?;
         let mut child = tokio::process::Command::new(java)
             .arg(format!("-Xmx{}M", server.memory_mb))
             .args(["-jar", "server.jar", "nogui"])
@@ -256,8 +258,6 @@ pub async fn start(home: &Path, name: &str, java: &Path) -> Result<(), Error> {
             .stdin(Stdio::piped())
             .spawn()?;
         let mut console = child.stdin.take().expect("piped stdin");
-        server.status = ServerStatus::Running;
-        save(home, &server)?;
         let mut restarting = false;
         let status = loop {
             tokio::select! {

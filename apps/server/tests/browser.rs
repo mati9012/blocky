@@ -109,7 +109,7 @@ async fn administrator_runs_a_server_from_the_console_page() {
     assert_eq!(text(&page, "#server-name").await, "survival");
     click(&page, "#action-start").await;
     wait_for_text(&page, "#console-log", "Done (").await;
-    assert_eq!(text(&page, "#server-status").await, "Online");
+    wait_for_text(&page, "#server-status", "Online").await;
     fill(&page, "#console-input", "say hi").await;
     click(&page, "#console-send").await;
     wait_for_text(&page, "#console-log", "command: say hi").await;
