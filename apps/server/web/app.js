@@ -1,8 +1,8 @@
 const root = document.getElementById("root");
 
-async function api(path, body) {
+async function api(path, body, method = "POST") {
   const options = body === undefined ? {} : {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   };
@@ -208,11 +208,74 @@ function logLine(line) {
   log.scrollTop = log.scrollHeight;
 }
 
-async function showServer(name) {
+const GAME = ["gamemode", "difficulty", "pvp", "white-list", "online-mode", "view-distance", "simulation-distance"];
+const GENERAL = ["motd", "max-players", "server-port"];
+const DEFAULTS = { motd: "A Minecraft Server", "max-players": "20", "server-port": "25565" };
+const OPTIONS = {
+  gamemode: ["survival", "creative", "adventure", "spectator"],
+  difficulty: ["peaceful", "easy", "normal", "hard"],
+};
+
+function field(key, current) {
+  let input;
+  if (OPTIONS[key]) {
+    input = element("select", {}, OPTIONS[key].map((option) => element("option", { value: option, textContent: option })));
+    input.value = current;
+  } else if (current === "true" || current === "false") {
+    input = element("input", { type: "checkbox", checked: current === "true" });
+  } else {
+    input = element("input", { value: current });
+  }
+  input.id = `prop-${key}`;
+  input.dataset.key = key;
+  return element("label", { className: "pair" }, [key, input]);
+}
+
+async function showSettings(name) {
+  tab("settings-tab");
+  const pairs = await api(`/servers/${name}/properties`);
+  const values = new Map(pairs);
+  const fill = (target, keys) => document.getElementById(target).append(...keys.map((key) => field(key, values.get(key) ?? DEFAULTS[key] ?? "")));
+  fill("settings-game", GAME.filter((key) => values.has(key)));
+  fill("settings-general", GENERAL);
+  fill("settings-other", pairs.map(([key]) => key).filter((key) => !GAME.includes(key) && !GENERAL.includes(key)));
+  document.getElementById("settings-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const message = document.getElementById("settings-message");
+    const changes = [...document.querySelectorAll("[data-key]")].map((input) => [
+      input.dataset.key,
+      input.type === "checkbox" ? String(input.checked) : input.value,
+    ]);
+    try {
+      const result = await api(`/servers/${name}/properties`, { changes }, "PUT");
+      message.className = "message";
+      message.textContent = result.message;
+    } catch (error) {
+      message.className = "message failed";
+      message.textContent = error.message;
+    }
+  });
+}
+
+function tab(template) {
+  document.getElementById("tab").replaceChildren(document.getElementById(template).content.cloneNode(true));
+}
+
+async function showServer(name, view = "console") {
   content("server-view");
   const server = await api(`/servers/${name}`);
   document.getElementById("server-name").textContent = server.name;
   document.getElementById("server-kind").textContent = `${KINDS[server.type]} ${server.version} · ${server.memory_mb} MB RAM · port ${server.port}`;
+  for (const link of document.querySelectorAll("#server-tabs a")) {
+    const target = link.dataset.tab;
+    link.href = target === "console" ? `#/servers/${name}` : `#/servers/${name}/${target}`;
+    link.classList.toggle("active", target === view);
+  }
+  if (view === "settings") {
+    renderActions(name, server.status);
+    return showSettings(name);
+  }
+  tab("console-tab");
   renderActions(name, server.status);
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   socket = new WebSocket(`${scheme}://${location.host}/ws/servers/${name}`);
@@ -238,10 +301,10 @@ async function route() {
     socket = null;
   }
   clearTimeout(refresh);
-  const [, page, name] = location.hash.split("/");
+  const [, page, name, view] = location.hash.split("/");
   try {
     if (page === "create") showCreate();
-    else if (page === "servers" && name) await showServer(decodeURIComponent(name));
+    else if (page === "servers" && name) await showServer(decodeURIComponent(name), view);
     else await showServers();
   } catch (error) {
     if (error.message === "Sign in first") return boot();

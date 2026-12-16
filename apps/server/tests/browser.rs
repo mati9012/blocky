@@ -170,3 +170,47 @@ async fn administrator_creates_a_server_with_the_wizard() {
     assert!(home.join("servers/smp/server/server.jar").exists());
     chrome.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn administrator_edits_server_properties() {
+    let home = home("browser-settings");
+    add_server(&home, "survival");
+    let file = home.join("servers/survival/server/server.properties");
+    std::fs::write(
+        &file,
+        "gamemode=survival\npvp=true\nmotd=Hello\nspawn-protection=16\n",
+    )
+    .unwrap();
+    let panel = Panel::start(&home);
+    create_admin(&panel).await;
+    let mut chrome = browser(&home).await;
+    let page = chrome.new_page(panel.url.as_str()).await.unwrap();
+    fill(&page, "#login-username", "admin").await;
+    fill(&page, "#login-password", PASSWORD).await;
+    click(&page, "#login-submit").await;
+    click(&page, "#server-survival").await;
+    click(&page, "#tab-settings").await;
+    click(&page, "#prop-pvp").await;
+    page.evaluate("document.getElementById('prop-motd').value = ''")
+        .await
+        .unwrap();
+    fill(&page, "#prop-motd", "Welcome").await;
+    page.evaluate("document.getElementById('prop-spawn-protection').value = ''")
+        .await
+        .unwrap();
+    fill(&page, "#prop-spawn-protection", "8").await;
+    click(&page, "#settings-save").await;
+    wait_for_text(&page, "#settings-message", "Saved").await;
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "gamemode=survival\npvp=false\nmotd=Welcome\nspawn-protection=16\nmax-players=20\nserver-port=25565\n"
+            .replace("spawn-protection=16", "spawn-protection=8")
+    );
+    page.evaluate("document.getElementById('prop-spawn-protection').value = ''")
+        .await
+        .unwrap();
+    fill(&page, "#prop-spawn-protection", "-1").await;
+    click(&page, "#settings-save").await;
+    wait_for_text(&page, "#settings-message", "spawn-protection=-1 is invalid").await;
+    chrome.close().await.unwrap();
+}

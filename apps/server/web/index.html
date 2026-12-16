@@ -64,6 +64,14 @@
   </div>
   <p class="muted" id="server-kind"></p>
   <p class="error" id="action-error" role="alert"></p>
+  <nav class="tabs" id="server-tabs">
+    <a data-tab="console" id="tab-console">Console</a>
+    <a data-tab="settings" id="tab-settings">Settings</a>
+  </nav>
+  <div id="tab"></div>
+</template>
+
+<template id="console-tab">
   <div class="card console">
     <div class="log" id="console-log"></div>
     <form class="command" id="console-form">
@@ -71,6 +79,20 @@
       <button id="console-send" type="submit">Send</button>
     </form>
   </div>
+</template>
+
+<template id="settings-tab">
+  <form id="settings-form" class="create">
+    <div class="grid">
+      <section class="card section" id="settings-game"><h2>Game</h2></section>
+      <section class="card section" id="settings-general"><h2>General</h2></section>
+    </div>
+    <section class="card section"><h2>Other properties</h2><div class="pairs" id="settings-other"></div></section>
+    <div class="head">
+      <button id="settings-save" type="submit">Save</button>
+      <p class="message" id="settings-message" role="status"></p>
+    </div>
+  </form>
 </template>
 
 <template id="create-view">

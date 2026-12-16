@@ -1,6 +1,7 @@
 mod auth;
 mod create;
 mod servers;
+mod settings;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -204,6 +205,7 @@ fn router(app: Shared) -> Router {
         .route("/api/v1/logout", post(logout))
         .merge(servers::routes())
         .merge(create::routes())
+        .merge(settings::routes())
         .layer(middleware::from_fn(same_origin))
         .with_state(app)
 }

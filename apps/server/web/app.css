@@ -75,3 +75,12 @@ h2 { margin: 0; font-size: 17px; font-weight: 700; }
 .check input { width: 18px; height: 18px; accent-color: var(--accent); }
 .check a { color: var(--strong); }
 .row .error-text { color: var(--warn); font-size: 13px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.tabs a { padding: 10px 14px; color: var(--muted); text-decoration: none; font-weight: 600; border-bottom: 2px solid transparent; }
+.tabs a:hover { color: var(--text); }
+.tabs a.active { color: var(--text); border-color: var(--accent); }
+#tab { display: flex; flex-direction: column; gap: 16px; }
+.pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 10px 20px; }
+.pair { display: grid; grid-template-columns: 180px 1fr; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); }
+.message { margin: 0; font-size: 14px; color: var(--ok); }
+.message.failed { color: var(--warn); }
