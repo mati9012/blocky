@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
-use predicates::prelude::*;
 use predicates::str::contains;
 
 fn home(test: &str, status: &str) -> PathBuf {
@@ -256,6 +255,7 @@ fn refuses_paths_outside_the_server_folder() {
 #[cfg(unix)]
 #[test]
 fn hides_and_blocks_symlinks() {
+    use predicates::prelude::*;
     let home = home("symlink", "stopped");
     let root = server(&home);
     std::os::unix::fs::symlink(&home, root.join("escape")).unwrap();
