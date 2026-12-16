@@ -189,6 +189,7 @@ async fn administrator_edits_server_properties() {
     fill(&page, "#login-password", PASSWORD).await;
     click(&page, "#login-submit").await;
     click(&page, "#server-survival").await;
+    assert_eq!(text(&page, "#server-name").await, "survival");
     click(&page, "#tab-settings").await;
     click(&page, "#prop-pvp").await;
     page.evaluate("document.getElementById('prop-motd').value = ''")
@@ -212,5 +213,30 @@ async fn administrator_edits_server_properties() {
     fill(&page, "#prop-spawn-protection", "-1").await;
     click(&page, "#settings-save").await;
     wait_for_text(&page, "#settings-message", "spawn-protection=-1 is invalid").await;
+    chrome.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn administrator_reads_logs() {
+    let home = home("browser-logs");
+    add_server(&home, "survival");
+    let logs = home.join("servers/survival/server/logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(logs.join("latest.log"), "[12:00:01] Done (1.0s)!\n").unwrap();
+    std::fs::write(logs.join("debug.log"), "[11:00:00] Debugging\n").unwrap();
+    let panel = Panel::start(&home);
+    create_admin(&panel).await;
+    let mut chrome = browser(&home).await;
+    let page = chrome.new_page(panel.url.as_str()).await.unwrap();
+    fill(&page, "#login-username", "admin").await;
+    fill(&page, "#login-password", PASSWORD).await;
+    click(&page, "#login-submit").await;
+    click(&page, "#server-survival").await;
+    assert_eq!(text(&page, "#server-name").await, "survival");
+    click(&page, "#tab-logs").await;
+    assert_eq!(text(&page, "#log-file-0").await, "latest.log");
+    wait_for_text(&page, "#log-text", "Done (1.0s)!").await;
+    click(&page, "#log-file-1").await;
+    wait_for_text(&page, "#log-text", "Debugging").await;
     chrome.close().await.unwrap();
 }

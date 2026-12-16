@@ -983,6 +983,7 @@ dependencies = [
  "blocky-core",
  "chromiumoxide",
  "clap",
+ "flate2",
  "futures-util",
  "getrandom 0.4.4",
  "reqwest 0.12.28",

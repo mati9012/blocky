@@ -84,3 +84,10 @@ h2 { margin: 0; font-size: 17px; font-weight: 700; }
 .pair { display: grid; grid-template-columns: 180px 1fr; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); }
 .message { margin: 0; font-size: 14px; color: var(--ok); }
 .message.failed { color: var(--warn); }
+.split { display: flex; gap: 16px; align-items: flex-start; }
+.files-list { width: 260px; flex: none; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.files-list button { text-align: left; background: transparent; color: var(--muted); font-weight: 600; font-size: 13px; padding: 8px 12px; border-radius: 10px; }
+.files-list button:hover { color: var(--text); background: var(--track); }
+.files-list button.active { color: var(--bg); background: var(--text); }
+.viewer { flex: 1; min-width: 0; padding: 16px; }
+.viewer pre { margin: 0; font-family: ui-monospace, Menlo, monospace; font-size: 12px; line-height: 1.6; color: var(--muted); white-space: pre-wrap; word-break: break-all; max-height: 70vh; overflow: auto; }

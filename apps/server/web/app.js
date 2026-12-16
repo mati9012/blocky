@@ -257,6 +257,30 @@ async function showSettings(name) {
   });
 }
 
+async function showLogs(name, chosen) {
+  tab("logs-tab");
+  const files = await api(`/servers/${name}/logs`);
+  const empty = document.getElementById("log-empty");
+  if (files.length === 0) {
+    empty.textContent = "No logs yet. Start the server to create latest.log";
+    return;
+  }
+  const open = async (file) => {
+    for (const button of document.querySelectorAll("#log-files button")) {
+      button.classList.toggle("active", button.dataset.file === file);
+    }
+    const response = await fetch(`/api/v1/servers/${name}/logs/${encodeURIComponent(file)}`);
+    document.getElementById("log-text").textContent = await response.text();
+  };
+  document.getElementById("log-files").append(...files.map((file, index) => {
+    const button = element("button", { id: `log-file-${index}`, type: "button", textContent: file });
+    button.dataset.file = file;
+    button.addEventListener("click", () => open(file));
+    return button;
+  }));
+  await open(chosen ?? files[0]);
+}
+
 function tab(template) {
   document.getElementById("tab").replaceChildren(document.getElementById(template).content.cloneNode(true));
 }
@@ -271,9 +295,9 @@ async function showServer(name, view = "console") {
     link.href = target === "console" ? `#/servers/${name}` : `#/servers/${name}/${target}`;
     link.classList.toggle("active", target === view);
   }
-  if (view === "settings") {
+  if (view === "settings" || view === "logs") {
     renderActions(name, server.status);
-    return showSettings(name);
+    return view === "settings" ? showSettings(name) : showLogs(name);
   }
   tab("console-tab");
   renderActions(name, server.status);

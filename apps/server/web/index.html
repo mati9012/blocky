@@ -67,6 +67,7 @@
   <nav class="tabs" id="server-tabs">
     <a data-tab="console" id="tab-console">Console</a>
     <a data-tab="settings" id="tab-settings">Settings</a>
+    <a data-tab="logs" id="tab-logs">Logs</a>
   </nav>
   <div id="tab"></div>
 </template>
@@ -78,6 +79,16 @@
       <input id="console-input" placeholder="Type a command..." autocomplete="off">
       <button id="console-send" type="submit">Send</button>
     </form>
+  </div>
+</template>
+
+<template id="logs-tab">
+  <div class="split">
+    <div class="card files-list" id="log-files"></div>
+    <div class="card viewer">
+      <p class="muted" id="log-empty"></p>
+      <pre id="log-text"></pre>
+    </div>
   </div>
 </template>
 
