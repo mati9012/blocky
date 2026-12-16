@@ -40,7 +40,7 @@ fn open(cx: &mut TestAppContext, home: &Path) -> (WindowHandle<Root>, Entity<Blo
         let blocky = cx.new(|cx| {
             let mut blocky = Blocky::new(home, offline, window, cx);
             blocky.look = Look::Nest;
-            blocky.java = fake_java();
+            blocky.supervisor.java = fake_java();
             blocky
         });
         view = Some(blocky.clone());
@@ -158,7 +158,11 @@ fn crash_is_shown_as_crashed(cx: &mut TestAppContext) {
 fn missing_java_is_reported_in_console(cx: &mut TestAppContext) {
     let home = home("no-java", &["survival"]);
     let (window, view) = open(cx, &home);
-    cx.update(|cx| view.update(cx, |blocky, _| blocky.java = PathBuf::from("/no/such/java")));
+    cx.update(|cx| {
+        view.update(cx, |blocky, _| {
+            blocky.supervisor.java = PathBuf::from("/no/such/java")
+        })
+    });
     click(cx, window, "start-0");
     cx.run_until_parked();
     assert!(log_has(cx, &view, "! Java not found at /no/such/java"));

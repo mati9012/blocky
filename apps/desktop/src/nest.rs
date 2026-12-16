@@ -1068,7 +1068,7 @@ fn console_log(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> Div {
                         .on_click(cx.listener(|this, _, _, cx| {
                             let text = this
                                 .log()
-                                .map(|line| line.as_ref())
+                                .map(String::as_str)
                                 .collect::<Vec<_>>()
                                 .join("\n");
                             cx.write_to_clipboard(ClipboardItem::new_string(text));

@@ -45,6 +45,30 @@
   </div>
 </template>
 
+<template id="servers-view">
+  <h1>Servers</h1>
+  <div class="card list" id="server-list"></div>
+</template>
+
+<template id="server-view">
+  <div class="head">
+    <a href="#/servers" class="back">Servers</a>
+    <h1 id="server-name"></h1>
+    <span class="pill" id="server-status"></span>
+    <div class="grow"></div>
+    <div class="actions" id="server-actions"></div>
+  </div>
+  <p class="muted" id="server-kind"></p>
+  <p class="error" id="action-error" role="alert"></p>
+  <div class="card console">
+    <div class="log" id="console-log"></div>
+    <form class="command" id="console-form">
+      <input id="console-input" placeholder="Type a command..." autocomplete="off">
+      <button id="console-send" type="submit">Send</button>
+    </form>
+  </div>
+</template>
+
 <script src="/app.js"></script>
 </body>
 </html>

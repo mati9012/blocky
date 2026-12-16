@@ -37,7 +37,7 @@ fn open(cx: &mut TestAppContext, home: &Path) -> (WindowHandle<Root>, Entity<Blo
         let blocky = cx.new(|cx| {
             let mut blocky = Blocky::new(home, offline, window, cx);
             blocky.look = Look::Nest;
-            blocky.java = assert_cmd::cargo::cargo_bin("blocky-desktop")
+            blocky.supervisor.java = assert_cmd::cargo::cargo_bin("blocky-desktop")
                 .parent()
                 .unwrap()
                 .join("examples")

@@ -7,11 +7,10 @@ mod nest;
 mod properties;
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use blocky_core::process::ServerProcess;
+use blocky_core::supervisor::{Event, Supervisor};
 
 use blocky_core::servers::Sources;
 use blocky_core::{MinecraftServer, ServerStatus};
@@ -20,8 +19,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme, Icon, Theme, ThemeMode, TitleBar};
 use gpui_kit::{
-    App, Context, Entity, FontWeight, Hsla, IntoElement, ParentElement, Render, Role, SharedString,
-    Styled, Subscription, Task, TestSupportExt, Window, div, prelude::*, px, rgb,
+    App, Context, Entity, FontWeight, Hsla, IntoElement, ParentElement, Render, Role, Styled,
+    Subscription, Task, TestSupportExt, Window, div, prelude::*, px, rgb,
 };
 
 pub use dashboard::ADDRESS;
@@ -158,7 +157,6 @@ impl Tab {
     }
 }
 
-const LOG_LINES: usize = 1000;
 const POLL: Duration = Duration::from_millis(100);
 const QUIT_PATIENCE: Duration = Duration::from_secs(30);
 
@@ -170,16 +168,13 @@ pub struct Blocky {
     pub tab: Tab,
     pub servers: Vec<MinecraftServer>,
     pub selected: Option<String>,
-    pub java: PathBuf,
-    logs: HashMap<String, VecDeque<SharedString>>,
-    processes: HashMap<String, ServerProcess>,
+    pub supervisor: Supervisor,
     _poll: Task<()>,
     _quit: Subscription,
     pub wizard: Option<create::Wizard>,
     pub editor: Option<properties::Editor>,
     pub viewer: Option<activity::Viewer>,
     pub browser: Option<files::Browser>,
-    restarting: HashSet<String>,
     home: PathBuf,
     sources: Sources,
     command: Entity<InputState>,
@@ -201,9 +196,7 @@ impl Blocky {
             look: Look::default(),
             tab: Tab::default(),
             selected: None,
-            java: blocky_core::java::find(None),
-            logs: HashMap::new(),
-            processes: HashMap::new(),
+            supervisor: Supervisor::new(home, blocky_core::java::find(None)),
             _poll: cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(POLL).await;
@@ -213,15 +206,7 @@ impl Blocky {
                 }
             }),
             _quit: cx.on_app_quit(|this, _| {
-                let processes: Vec<ServerProcess> =
-                    this.processes.drain().map(|(_, process)| process).collect();
-                let stopping: Vec<_> = processes
-                    .into_iter()
-                    .map(|process| std::thread::spawn(move || process.shut_down(QUIT_PATIENCE)))
-                    .collect();
-                for handle in stopping {
-                    let _ = handle.join();
-                }
+                this.supervisor.shut_down(QUIT_PATIENCE);
                 async {}
             }),
             servers: blocky_core::servers::list(home).unwrap_or_default(),
@@ -229,7 +214,6 @@ impl Blocky {
             editor: None,
             viewer: None,
             browser: None,
-            restarting: HashSet::new(),
             home: home.to_path_buf(),
             sources,
             command,
@@ -256,14 +240,7 @@ impl Blocky {
         if typed.is_empty() {
             return;
         }
-        let sent = match self.processes.get_mut(&name) {
-            Some(process) => process
-                .send(&typed)
-                .map(|()| format!("> {typed}"))
-                .unwrap_or_else(|error| format!("! {error}")),
-            None => "! Server is not running".to_string(),
-        };
-        self.push_log(&name, sent);
+        self.supervisor.send(&name, &typed);
         self.command
             .update(cx, |input, cx| input.set_value("", window, cx));
         cx.notify();
@@ -276,11 +253,10 @@ impl Blocky {
             .or(self.servers.first())
     }
 
-    pub fn log(&self) -> impl Iterator<Item = &SharedString> {
+    pub fn log(&self) -> impl Iterator<Item = &String> {
         self.selected_server()
-            .and_then(|server| self.logs.get(&server.name))
             .into_iter()
-            .flatten()
+            .flat_map(|server| self.supervisor.log(&server.name))
     }
 
     pub fn select(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -289,90 +265,37 @@ impl Blocky {
     }
 
     pub fn toggle_power(&mut self, name: &str, cx: &mut Context<Self>) {
-        let result = match self.processes.get_mut(name) {
-            Some(process) if process.status() == ServerStatus::Stopping => {
-                process.kill().map_err(Into::into)
-            }
-            Some(process) => process.stop(),
-            None => blocky_core::process::launch(&self.home, name, &self.java).map(|process| {
-                self.logs.remove(name);
-                self.processes.insert(name.to_string(), process);
-            }),
-        };
-        if let Err(error) = result {
-            self.push_log(name, format!("! {error}"));
+        if let Err(error) = self.supervisor.power(name) {
+            self.supervisor.note(name, format!("! {error}"));
         }
         self.poll(cx);
         cx.notify();
     }
 
     pub fn restart(&mut self, name: &str, cx: &mut Context<Self>) {
-        if let Some(process) = self.processes.get_mut(name)
-            && process.status() != ServerStatus::Stopping
-        {
-            match process.stop() {
-                Ok(()) => {
-                    self.restarting.insert(name.to_string());
-                    self.push_log(name, format!("Restarting {name}"));
-                }
-                Err(error) => self.push_log(name, format!("! {error}")),
-            }
+        if let Err(error) = self.supervisor.restart(name) {
+            self.supervisor.note(name, format!("! {error}"));
         }
         self.poll(cx);
         cx.notify();
     }
 
     fn poll(&mut self, cx: &mut Context<Self>) {
-        let mut changed = false;
-        let mut updates = Vec::new();
-        for (name, process) in &mut self.processes {
-            let lines = process.read_lines().unwrap_or_default();
-            let exited = process.exited().ok().flatten();
-            updates.push((name.clone(), lines, process.status(), exited.is_some()));
-        }
-        for (name, lines, status, exited) in updates {
-            changed |= !lines.is_empty() || exited;
-            for line in lines {
-                self.push_log(&name, line);
-            }
-            if let Some(server) = self.servers.iter_mut().find(|server| server.name == name) {
-                changed |= server.status != status;
-                server.status = status;
-            }
-            if exited {
-                self.processes.remove(&name);
-                if self.restarting.remove(&name) && status == ServerStatus::Stopped {
-                    self.relaunch(&name);
-                }
+        let events = self.supervisor.poll();
+        for event in &events {
+            if let Event::Status(name, status) = event
+                && let Some(server) = self.servers.iter_mut().find(|server| &server.name == name)
+            {
+                server.status = *status;
             }
         }
-        if changed {
+        if !events.is_empty() {
             cx.notify();
         }
     }
 
-    fn relaunch(&mut self, name: &str) {
-        match blocky_core::process::launch(&self.home, name, &self.java) {
-            Ok(process) => {
-                if let Some(server) = self.servers.iter_mut().find(|server| server.name == name) {
-                    server.status = process.status();
-                }
-                self.processes.insert(name.to_string(), process);
-            }
-            Err(error) => self.push_log(name, format!("! {error}")),
-        }
-    }
-
-    fn push_log(&mut self, name: &str, line: impl Into<SharedString>) {
-        let log = self.logs.entry(name.to_string()).or_default();
-        log.push_back(line.into());
-        while log.len() > LOG_LINES {
-            log.pop_front();
-        }
-    }
-
     pub fn is_running(&self, name: &str) -> bool {
-        self.processes.contains_key(name)
+        self.supervisor.is_running(name)
     }
 }
 

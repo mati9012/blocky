@@ -32,7 +32,7 @@ impl Blocky {
         let pairs = match properties::read(&self.home, &server) {
             Ok(pairs) => pairs,
             Err(error) => {
-                self.push_log(&server, format!("! {error}"));
+                self.supervisor.note(&server, format!("! {error}"));
                 cx.notify();
                 return;
             }

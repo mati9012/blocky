@@ -1,20 +1,24 @@
 mod auth;
+mod servers;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::extract::{ConnectInfo, Request, State};
-use axum::http::header::{CONTENT_TYPE, COOKIE, HOST, ORIGIN, SET_COOKIE};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, HOST, ORIGIN, SET_COOKIE};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use blocky_core::servers::Error;
+use blocky_core::supervisor::{Event, Supervisor};
 use clap::Parser;
 use serde::Deserialize;
 use serde_json::json;
+use tokio::sync::broadcast;
 
 #[derive(Parser)]
 #[command(name = "blocky-server", version, about = "Blocky web panel")]
@@ -25,10 +29,20 @@ struct Args {
     host: String,
     #[arg(long, default_value_t = 8080)]
     port: u16,
+    #[arg(
+        long,
+        help = "Java executable [default: $JAVA_HOME/bin/java, then java]"
+    )]
+    java: Option<PathBuf>,
 }
+
+const POLL: Duration = Duration::from_millis(100);
+const SHUTDOWN_PATIENCE: Duration = Duration::from_secs(30);
 
 struct App {
     home: PathBuf,
+    supervisor: Mutex<Supervisor>,
+    events: broadcast::Sender<Event>,
     setup_code: Mutex<Option<String>>,
     limiter: auth::Limiter,
 }
@@ -63,7 +77,8 @@ async fn main() -> std::process::ExitCode {
         eprintln!("error: cannot find the home directory, pass --home");
         return std::process::ExitCode::FAILURE;
     };
-    match serve(home, &args.host, args.port).await {
+    let java = blocky_core::java::find(args.java);
+    match serve(home, java, &args.host, args.port).await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error}");
@@ -72,7 +87,7 @@ async fn main() -> std::process::ExitCode {
     }
 }
 
-async fn serve(home: PathBuf, host: &str, port: u16) -> Result<(), Error> {
+async fn serve(home: PathBuf, java: PathBuf, host: &str, port: u16) -> Result<(), Error> {
     let code = (!auth::has_users(&home)?).then(auth::setup_code);
     let listener = tokio::net::TcpListener::bind((host, port)).await?;
     println!(
@@ -87,16 +102,55 @@ async fn serve(home: PathBuf, host: &str, port: u16) -> Result<(), Error> {
         None => println!("Sign in with your administrator account"),
     }
     let app = Arc::new(App {
+        supervisor: Mutex::new(Supervisor::new(&home, java)),
+        events: broadcast::channel(1024).0,
         home,
         setup_code: Mutex::new(code),
         limiter: auth::Limiter::default(),
     });
+    let polling = tokio::spawn(poll(app.clone()));
     axum::serve(
         listener,
-        router(app).into_make_service_with_connect_info::<SocketAddr>(),
+        router(app.clone()).into_make_service_with_connect_info::<SocketAddr>(),
     )
+    .with_graceful_shutdown(shutdown_signal())
     .await?;
+    polling.abort();
+    println!("Stopping running servers");
+    tokio::task::spawn_blocking(move || {
+        app.supervisor
+            .lock()
+            .expect("supervisor lock")
+            .shut_down(SHUTDOWN_PATIENCE)
+    })
+    .await
+    .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?;
     Ok(())
+}
+
+async fn poll(app: Shared) {
+    loop {
+        tokio::time::sleep(POLL).await;
+        let events = app.supervisor.lock().expect("supervisor lock").poll();
+        for event in events {
+            let _ = app.events.send(event);
+        }
+    }
+}
+
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        let mut terminate =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                .expect("terminate signal handler");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = terminate.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 fn router(app: Shared) -> Router {
@@ -128,12 +182,13 @@ fn router(app: Shared) -> Router {
         .route("/api/v1/setup", post(setup))
         .route("/api/v1/login", post(login))
         .route("/api/v1/logout", post(logout))
+        .merge(servers::routes())
         .layer(middleware::from_fn(same_origin))
         .with_state(app)
 }
 
 async fn page(kind: &'static str, body: &'static str) -> impl IntoResponse {
-    ([(CONTENT_TYPE, kind)], body)
+    ([(CONTENT_TYPE, kind), (CACHE_CONTROL, "no-cache")], body)
 }
 
 async fn font(axum::extract::Path(weight): axum::extract::Path<String>) -> Response {

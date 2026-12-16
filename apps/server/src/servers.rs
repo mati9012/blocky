@@ -1,0 +1,183 @@
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{FromRequestParts, Path, State};
+use axum::http::StatusCode;
+use axum::http::header::{HOST, ORIGIN};
+use axum::http::request::Parts;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use blocky_core::servers::{self, Error};
+use blocky_core::supervisor::{Event, Supervisor};
+use blocky_core::{MinecraftServer, ServerStatus};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::{Failure, Shared, current_user, fail};
+
+pub struct User;
+
+impl FromRequestParts<Shared> for User {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, app: &Shared) -> Result<Self, Failure> {
+        match current_user(app, &parts.headers)? {
+            Some(_) => Ok(User),
+            None => Err(fail(StatusCode::UNAUTHORIZED, "Sign in first")),
+        }
+    }
+}
+
+pub fn routes() -> Router<Shared> {
+    Router::new()
+        .route("/api/v1/servers", get(list))
+        .route("/api/v1/servers/{name}", get(one))
+        .route("/api/v1/servers/{name}/{action}", post(act))
+        .route("/ws/servers/{name}", get(console))
+}
+
+fn view(server: &MinecraftServer, supervisor: &Supervisor) -> Value {
+    json!({
+        "name": server.name,
+        "version": server.version,
+        "type": server.server_type,
+        "status": supervisor.status(&server.name).unwrap_or(server.status),
+        "memory_mb": server.memory_mb,
+        "port": server.port,
+    })
+}
+
+fn find(app: &Shared, name: &str) -> Result<MinecraftServer, Failure> {
+    servers::list(&app.home)?
+        .into_iter()
+        .find(|server| server.name == name)
+        .ok_or_else(|| fail(StatusCode::NOT_FOUND, &format!("server {name} not found")))
+}
+
+async fn list(_: User, State(app): State<Shared>) -> Result<Json<Value>, Failure> {
+    let servers = servers::list(&app.home)?;
+    let supervisor = app.supervisor.lock().expect("supervisor lock");
+    Ok(Json(
+        servers
+            .iter()
+            .map(|server| view(server, &supervisor))
+            .collect(),
+    ))
+}
+
+async fn one(
+    _: User,
+    State(app): State<Shared>,
+    Path(name): Path<String>,
+) -> Result<Json<Value>, Failure> {
+    let server = find(&app, &name)?;
+    let supervisor = app.supervisor.lock().expect("supervisor lock");
+    Ok(Json(view(&server, &supervisor)))
+}
+
+async fn act(
+    _: User,
+    State(app): State<Shared>,
+    Path((name, action)): Path<(String, String)>,
+) -> Result<Json<Value>, Failure> {
+    find(&app, &name)?;
+    let mut supervisor = app.supervisor.lock().expect("supervisor lock");
+    let result = match action.as_str() {
+        "start" => supervisor.start(&name),
+        "stop" => supervisor.stop(&name),
+        "restart" => supervisor.restart(&name),
+        "kill" => supervisor.kill(&name),
+        _ => return Err(fail(StatusCode::NOT_FOUND, "Unknown action")),
+    };
+    match result {
+        Err(error @ Error::Busy(..)) => return Err(fail(StatusCode::CONFLICT, &error.to_string())),
+        Err(error @ (Error::JavaNotFound(_) | Error::JavaTooOld { .. })) => {
+            return Err(fail(StatusCode::UNPROCESSABLE_ENTITY, &error.to_string()));
+        }
+        other => other?,
+    }
+    for event in supervisor.poll() {
+        let _ = app.events.send(event);
+    }
+    Ok(Json(view(&find(&app, &name)?, &supervisor)))
+}
+
+#[derive(Deserialize)]
+struct Input {
+    command: String,
+}
+
+async fn console(
+    _: User,
+    State(app): State<Shared>,
+    Path(name): Path<String>,
+    parts: axum::http::HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Result<Response, Failure> {
+    let host = parts.get(HOST).and_then(|value| value.to_str().ok());
+    let origin = parts.get(ORIGIN).and_then(|value| value.to_str().ok());
+    if origin.is_some_and(|origin| origin.split_once("://").map(|(_, rest)| rest) != host) {
+        return Err(fail(StatusCode::FORBIDDEN, "Cross-site request refused"));
+    }
+    let server = find(&app, &name)?;
+    Ok(upgrade
+        .on_upgrade(move |socket| stream(socket, app, server))
+        .into_response())
+}
+
+fn message(event: &Event, name: &str) -> Option<Message> {
+    let body = match event {
+        Event::Log(server, line) if server == name => json!({ "log": line }),
+        Event::Status(server, status) if server == name => json!({ "status": status }),
+        _ => return None,
+    };
+    Some(Message::Text(body.to_string().into()))
+}
+
+async fn stream(mut socket: WebSocket, app: Shared, server: MinecraftServer) {
+    let name = server.name.clone();
+    let (mut events, history) = {
+        let supervisor = app.supervisor.lock().expect("supervisor lock");
+        let status: ServerStatus = supervisor.status(&name).unwrap_or(server.status);
+        let mut history = vec![Event::Status(name.clone(), status)];
+        history.extend(
+            supervisor
+                .log(&name)
+                .map(|line| Event::Log(name.clone(), line.clone())),
+        );
+        (app.events.subscribe(), history)
+    };
+    for event in &history {
+        if let Some(message) = message(event, &name)
+            && socket.send(message).await.is_err()
+        {
+            return;
+        }
+    }
+    loop {
+        tokio::select! {
+            event = events.recv() => match event {
+                Ok(event) => {
+                    if let Some(message) = message(&event, &name)
+                        && socket.send(message).await.is_err()
+                    {
+                        return;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(_) => return,
+            },
+            incoming = socket.recv() => match incoming {
+                Some(Ok(Message::Text(text))) => {
+                    if let Ok(input) = serde_json::from_str::<Input>(&text) {
+                        let command = input.command.trim();
+                        if !command.is_empty() {
+                            app.supervisor.lock().expect("supervisor lock").send(&name, command);
+                        }
+                    }
+                }
+                Some(Ok(_)) => {}
+                _ => return,
+            },
+        }
+    }
+}

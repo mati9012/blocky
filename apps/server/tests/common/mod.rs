@@ -10,6 +10,26 @@ pub fn home(test: &str) -> PathBuf {
     home
 }
 
+pub fn fake_java() -> PathBuf {
+    assert_cmd::cargo::cargo_bin("blocky-server")
+        .parent()
+        .unwrap()
+        .join("examples")
+        .join(format!("fake_java{}", std::env::consts::EXE_SUFFIX))
+}
+
+pub fn add_server(home: &Path, name: &str) {
+    let directory = home.join("servers").join(name);
+    std::fs::create_dir_all(directory.join("server")).unwrap();
+    std::fs::write(
+        directory.join("metadata.json"),
+        format!(
+            r#"{{"id":"{name}","name":"{name}","version":"1.21.4","server_type":"paper","runtime":"local","status":"stopped","memory_mb":2048,"port":25565,"directory":{directory:?}}}"#
+        ),
+    )
+    .unwrap();
+}
+
 pub struct Panel {
     child: Child,
     pub url: String,
@@ -21,7 +41,8 @@ impl Panel {
         let mut child = Command::new(assert_cmd::cargo::cargo_bin("blocky-server"))
             .arg("--home")
             .arg(home)
-            .args(["--host", "127.0.0.1", "--port", "0"])
+            .args(["--host", "127.0.0.1", "--port", "0", "--java"])
+            .arg(fake_java())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
