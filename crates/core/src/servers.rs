@@ -45,6 +45,18 @@ pub enum Error {
     },
     #[error("server {0} has no log file {1}")]
     LogNotFound(String, String),
+    #[error("{0} is outside the server folder")]
+    OutsideServer(String),
+    #[error("{0} not found")]
+    FileNotFound(String),
+    #[error("{0} already exists")]
+    FileExists(String),
+    #[error("{0} is not a folder")]
+    NotAFolder(String),
+    #[error("cannot put {0} at {1}, inside itself")]
+    IntoItself(String, String),
+    #[error("{0} is binary or larger than 1 MB, download it instead")]
+    NotText(String),
     #[error(transparent)]
     Http(#[from] reqwest::Error),
     #[error(transparent)]

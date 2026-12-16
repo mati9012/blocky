@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 
 use crate::create::card;
-use crate::{Blocky, Page, Palette};
+use crate::{Blocky, Palette};
 
 pub struct Viewer {
     pub server: String,
@@ -18,14 +18,6 @@ pub struct Viewer {
 }
 
 impl Blocky {
-    pub fn go(&mut self, page: Page, cx: &mut Context<Self>) {
-        if page == Page::Activity {
-            self.open_logs(None);
-        }
-        self.page = page;
-        cx.notify();
-    }
-
     pub fn open_logs(&mut self, file: Option<String>) {
         let Some(server) = self.selected_server().map(|server| server.name.clone()) else {
             self.viewer = None;

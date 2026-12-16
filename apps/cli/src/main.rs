@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use blocky_core::files::{self, Transfer};
 use blocky_core::servers::{self, GameSettings, MOJANG_API, NewServer, PAPER_API, Sources};
 use blocky_core::{ServerStatus, ServerType};
 use blocky_core::{logs, properties};
@@ -50,12 +51,72 @@ enum Command {
         #[command(subcommand)]
         action: Option<PropertiesAction>,
     },
+    #[command(about = "List a folder of the server, or change its files")]
+    Files {
+        name: String,
+        #[arg(default_value = "")]
+        path: String,
+        #[command(subcommand)]
+        action: Option<FilesAction>,
+    },
     #[command(about = "Print a server's Minecraft log, latest.log by default")]
     Logs {
         name: String,
         file: Option<String>,
         #[arg(long, conflicts_with = "file", help = "List log files, newest first")]
         list: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum FilesAction {
+    #[command(about = "Print a text file")]
+    Cat { path: String },
+    #[command(about = "Replace a text file with standard input")]
+    Write { path: String },
+    #[command(about = "Create a folder")]
+    Mkdir { path: String },
+    #[command(about = "Rename a file or folder")]
+    Rename {
+        path: String,
+        new_name: String,
+        #[arg(long, help = "Replace an existing file or folder")]
+        force: bool,
+    },
+    #[command(about = "Delete a file or folder")]
+    Rm {
+        path: String,
+        #[arg(long, help = "Do not ask for confirmation")]
+        yes: bool,
+    },
+    #[command(about = "Move a file or folder into another folder")]
+    Mv {
+        path: String,
+        folder: String,
+        #[arg(long, help = "Replace an existing file or folder")]
+        force: bool,
+    },
+    #[command(about = "Copy a file or folder into another folder")]
+    Cp {
+        path: String,
+        folder: String,
+        #[arg(long, help = "Replace an existing file or folder")]
+        force: bool,
+    },
+    #[command(about = "Copy a local file or folder into the server")]
+    Upload {
+        local: PathBuf,
+        #[arg(default_value = "")]
+        folder: String,
+        #[arg(long, help = "Replace an existing file or folder")]
+        force: bool,
+    },
+    #[command(about = "Copy a server file or folder to a local path")]
+    Download {
+        path: String,
+        local: PathBuf,
+        #[arg(long, help = "Replace an existing local file or folder")]
+        force: bool,
     },
 }
 
@@ -134,6 +195,10 @@ async fn main() -> ExitCode {
     };
     match run(cli.command, &home, &sources).await {
         Ok(()) => ExitCode::SUCCESS,
+        Err(error @ servers::Error::FileExists(_)) => {
+            eprintln!("error: {error}; pass --force to replace it");
+            ExitCode::FAILURE
+        }
         Err(error) => {
             eprintln!("error: {error}");
             ExitCode::FAILURE
@@ -204,6 +269,7 @@ async fn run(
             servers::start(home, &name, &blocky_core::java::find(java)).await?;
             println!("Stopped {name}");
         }
+        Command::Files { name, path, action } => files_command(home, &name, &path, action)?,
         Command::Logs {
             name, list: true, ..
         } => {
@@ -239,16 +305,102 @@ async fn run(
                 .collect();
             properties::write(home, &name, &changes)?;
             println!("Saved {} properties for {name}", changes.len());
-            let running = servers::list(home)?.into_iter().any(|server| {
-                server.name == name
-                    && matches!(
-                        server.status,
-                        ServerStatus::Running | ServerStatus::Starting
-                    )
-            });
-            if running {
-                println!("Restart {name} to apply the changes");
+            remind_restart(home, &name)?;
+        }
+    }
+    Ok(())
+}
+
+fn remind_restart(home: &std::path::Path, name: &str) -> Result<(), servers::Error> {
+    let running = servers::list(home)?.into_iter().any(|server| {
+        server.name == name
+            && matches!(
+                server.status,
+                ServerStatus::Running | ServerStatus::Starting
+            )
+    });
+    if running {
+        println!("Restart {name} to apply the changes");
+    }
+    Ok(())
+}
+
+fn files_command(
+    home: &std::path::Path,
+    name: &str,
+    folder: &str,
+    action: Option<FilesAction>,
+) -> Result<(), servers::Error> {
+    match action {
+        None => {
+            for entry in files::list(home, name, folder)? {
+                if entry.folder {
+                    println!("{}/", entry.name);
+                } else {
+                    println!("{}\t{}", entry.name, entry.size);
+                }
             }
+        }
+        Some(FilesAction::Cat { path }) => print!("{}", files::read_text(home, name, &path)?),
+        Some(FilesAction::Write { path }) => {
+            let text = std::io::read_to_string(std::io::stdin())?;
+            files::write_text(home, name, &path, &text)?;
+            println!("Saved {path}");
+            remind_restart(home, name)?;
+        }
+        Some(FilesAction::Mkdir { path }) => {
+            files::create_folder(home, name, &path)?;
+            println!("Created folder {path}");
+        }
+        Some(FilesAction::Rename {
+            path,
+            new_name,
+            force,
+        }) => {
+            let target = files::rename(home, name, &path, &new_name, force)?;
+            println!("Renamed {path} to {target}");
+        }
+        Some(FilesAction::Rm { path, yes }) => {
+            if !yes {
+                print!("Delete {path}? [y/N] ");
+                std::io::Write::flush(&mut std::io::stdout())?;
+                let mut answer = String::new();
+                std::io::stdin().read_line(&mut answer)?;
+                if !matches!(answer.trim(), "y" | "Y" | "yes") {
+                    println!("Kept {path}");
+                    return Ok(());
+                }
+            }
+            files::remove(home, name, &path)?;
+            println!("Deleted {path}");
+        }
+        Some(FilesAction::Mv {
+            path,
+            folder,
+            force,
+        }) => {
+            let target = files::transfer(home, name, &path, &folder, Transfer::Move, force)?;
+            println!("Moved {path} to {target}");
+        }
+        Some(FilesAction::Cp {
+            path,
+            folder,
+            force,
+        }) => {
+            let target = files::transfer(home, name, &path, &folder, Transfer::Copy, force)?;
+            println!("Copied {path} to {target}");
+        }
+        Some(FilesAction::Upload {
+            local,
+            folder,
+            force,
+        }) => {
+            let target = files::upload(home, name, &local, &folder, force)?;
+            println!("Uploaded {} to {target}", local.display());
+        }
+        Some(FilesAction::Download { path, local, force }) => {
+            files::download(home, name, &path, &local, force)?;
+            println!("Downloaded {path} to {}", local.display());
         }
     }
     Ok(())

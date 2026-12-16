@@ -2,6 +2,7 @@ mod activity;
 mod create;
 mod dashboard;
 mod draw;
+mod files;
 mod nest;
 mod properties;
 
@@ -177,6 +178,7 @@ pub struct Blocky {
     pub wizard: Option<create::Wizard>,
     pub editor: Option<properties::Editor>,
     pub viewer: Option<activity::Viewer>,
+    pub browser: Option<files::Browser>,
     restarting: HashSet<String>,
     home: PathBuf,
     sources: Sources,
@@ -226,12 +228,23 @@ impl Blocky {
             wizard: None,
             editor: None,
             viewer: None,
+            browser: None,
             restarting: HashSet::new(),
             home: home.to_path_buf(),
             sources,
             command,
             _command_events: command_events,
         }
+    }
+
+    pub fn go(&mut self, page: Page, cx: &mut Context<Self>) {
+        match page {
+            Page::Activity => self.open_logs(None),
+            Page::Files => self.open_files(""),
+            _ => {}
+        }
+        self.page = page;
+        cx.notify();
     }
 
     pub fn send_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -642,6 +655,7 @@ impl Render for Blocky {
             Page::Create => create::render(self, &p, cx).into_any_element(),
             Page::Properties => properties::render(self, &p, cx),
             Page::Activity => activity::render(self, &p, cx),
+            Page::Files => files::render(self, &p, cx),
             page => div()
                 .p(px(28.))
                 .text_size(px(30.))
