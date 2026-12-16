@@ -1,0 +1,130 @@
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use argon2::Argon2;
+use argon2::password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash};
+use blocky_core::db::{now, open};
+use blocky_core::servers::Error;
+use rusqlite::{OptionalExtension, params};
+use sha2::{Digest, Sha256};
+
+pub const COOKIE: &str = "blocky_session";
+pub const SESSION_DAYS: i64 = 30;
+const ATTEMPTS: usize = 5;
+const WINDOW: Duration = Duration::from_secs(60);
+const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+pub fn random_bytes<const N: usize>() -> [u8; N] {
+    let mut bytes = [0; N];
+    getrandom::fill(&mut bytes).expect("system random source");
+    bytes
+}
+
+pub fn setup_code() -> String {
+    let letters: String = random_bytes::<8>()
+        .iter()
+        .map(|byte| CODE_ALPHABET[*byte as usize % CODE_ALPHABET.len()] as char)
+        .collect();
+    format!("{}-{}", &letters[..4], &letters[4..])
+}
+
+pub fn same_code(typed: &str, code: &str) -> bool {
+    let normal = |text: &str| -> String {
+        text.chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .map(|c| c.to_ascii_uppercase())
+            .collect()
+    };
+    normal(typed) == normal(code)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn token_hash(token: &str) -> String {
+    hex(&Sha256::digest(token.as_bytes()))
+}
+
+pub fn has_users(home: &Path) -> Result<bool, Error> {
+    Ok(open(home)?.query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |row| row.get(0))?)
+}
+
+pub fn create_user(home: &Path, username: &str, password: &str) -> Result<i64, Error> {
+    let hash = Argon2::default()
+        .hash_password(password.as_bytes())
+        .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?
+        .to_string();
+    let db = open(home)?;
+    db.execute(
+        "INSERT INTO users (username, password_hash, created_at) VALUES (?1, ?2, ?3)",
+        params![username, hash, now()],
+    )?;
+    Ok(db.last_insert_rowid())
+}
+
+pub fn verify(home: &Path, username: &str, password: &str) -> Result<Option<i64>, Error> {
+    let found: Option<(i64, String)> = open(home)?
+        .query_row(
+            "SELECT id, password_hash FROM users WHERE username = ?1",
+            [username],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    Ok(found.and_then(|(id, hash)| {
+        let parsed = PasswordHash::new(&hash).ok()?;
+        Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .ok()
+            .map(|()| id)
+    }))
+}
+
+pub fn start_session(home: &Path, user: i64) -> Result<String, Error> {
+    let token = hex(&random_bytes::<32>());
+    open(home)?.execute(
+        "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)",
+        params![token_hash(&token), user, now() + SESSION_DAYS * 86400],
+    )?;
+    Ok(token)
+}
+
+pub fn session_user(home: &Path, token: &str) -> Result<Option<String>, Error> {
+    Ok(open(home)?
+        .query_row(
+            "SELECT users.username FROM sessions JOIN users ON users.id = sessions.user_id
+             WHERE sessions.token_hash = ?1 AND sessions.expires_at > ?2",
+            params![token_hash(token), now()],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+pub fn end_session(home: &Path, token: &str) -> Result<(), Error> {
+    open(home)?.execute(
+        "DELETE FROM sessions WHERE token_hash = ?1",
+        [token_hash(token)],
+    )?;
+    Ok(())
+}
+
+#[derive(Default)]
+pub struct Limiter {
+    attempts: Mutex<HashMap<IpAddr, Vec<Instant>>>,
+}
+
+impl Limiter {
+    pub fn allow(&self, ip: IpAddr) -> bool {
+        let mut attempts = self.attempts.lock().expect("limiter lock");
+        let recent = attempts.entry(ip).or_default();
+        recent.retain(|at| at.elapsed() < WINDOW);
+        if recent.len() >= ATTEMPTS {
+            return false;
+        }
+        recent.push(Instant::now());
+        true
+    }
+}

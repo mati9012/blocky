@@ -14,7 +14,8 @@ use crate::{MinecraftServer, ServerId, ServerStatus};
 const HEARTBEAT: Duration = Duration::from_secs(5);
 const STALE_SECONDS: i64 = 15;
 
-const MIGRATIONS: [&str; 1] = ["CREATE TABLE servers (
+const MIGRATIONS: [&str; 2] = [
+    "CREATE TABLE servers (
     name TEXT PRIMARY KEY,
     version TEXT NOT NULL,
     server_type TEXT NOT NULL,
@@ -25,7 +26,19 @@ const MIGRATIONS: [&str; 1] = ["CREATE TABLE servers (
     directory TEXT NOT NULL,
     owner TEXT,
     heartbeat INTEGER
-)"];
+)",
+    "CREATE TABLE users (
+    id INTEGER PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+)",
+];
 
 pub fn open(home: &Path) -> Result<Connection, Error> {
     std::fs::create_dir_all(home)?;
@@ -73,7 +86,7 @@ fn parse<T: DeserializeOwned>(row: &Row, column: &str) -> rusqlite::Result<T> {
     })
 }
 
-fn now() -> i64 {
+pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs() as i64)

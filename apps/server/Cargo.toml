@@ -1,0 +1,28 @@
+[package]
+name = "blocky-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "blocky-server"
+path = "src/main.rs"
+
+[dependencies]
+argon2 = "0.6.0"
+axum = "0.8.9"
+blocky-core = { path = "../../crates/core" }
+clap = { version = "4.6.10", features = ["derive"] }
+getrandom = "0.4.4"
+rusqlite = "0.44.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "time"] }
+
+[dev-dependencies]
+assert_cmd = "2.2.2"
+chromiumoxide = "0.9.1"
+futures-util = "0.3.34"
+reqwest = { version = "0.12.28", default-features = false, features = ["json", "cookies"] }
