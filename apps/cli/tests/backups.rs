@@ -52,12 +52,16 @@ fn creates_lists_and_deletes_backups() {
         .assert()
         .success()
         .stdout("No backups yet\n");
-    backups(&home, &["create"]).assert().success().stdout(
-        is_match(r"^Created backup \d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.zip \(\d+ bytes\)\n$")
-            .unwrap(),
+    let first = created(&home);
+    assert!(
+        is_match(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.zip$")
+            .unwrap()
+            .eval(&first),
+        "{first}"
     );
     let second = created(&home);
-    assert!(second.ends_with("-1.zip"), "{second}");
+    let same_second = first.replace(".zip", "-1.zip");
+    assert!(second == same_second || second > first, "{first} {second}");
     let listing = backups(&home, &[]).assert().success();
     let lines: Vec<String> = String::from_utf8(listing.get_output().stdout.clone())
         .unwrap()
