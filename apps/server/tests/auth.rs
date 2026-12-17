@@ -211,3 +211,25 @@ async fn passwords_and_sessions_are_stored_hashed() {
     assert_eq!(stored.len(), 64);
     assert_ne!(stored, token);
 }
+
+#[tokio::test]
+async fn serves_the_images_of_the_panel_without_signing_in() {
+    let home = home("images");
+    let panel = Panel::start(&home);
+    let browser = client();
+    for name in ["hero", "survival", "modded", "creative"] {
+        let response = browser
+            .get(format!("{}/images/{name}.jpg", panel.url))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.headers()["content-type"], "image/jpeg");
+    }
+    let missing = browser
+        .get(format!("{}/images/other.jpg", panel.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), 404);
+}

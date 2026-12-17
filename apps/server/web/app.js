@@ -1,5 +1,52 @@
 const root = document.getElementById("root");
 
+const ICONS = {
+  "house": '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  "settings": '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>',
+  "plus": '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  "layout-dashboard": '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
+  "square-terminal": '<path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>',
+  "users": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>',
+  "puzzle": '<path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"/>',
+  "folder": '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  "scroll-text": '<path d="M15 12h-5"/><path d="M15 8h-5"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/>',
+  "database-backup": '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 12a9 3 0 0 0 5 2.69"/><path d="M21 9.3V5"/><path d="M3 5v14a9 3 0 0 0 6.47 2.88"/><path d="M12 12v4h4"/><path d="M13 20a5 5 0 0 0 9-3 4.5 4.5 0 0 0-4.5-4.5c-1.33 0-2.54.54-3.41 1.41L12 16"/>',
+  "server": '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
+  "play": '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>',
+  "square": '<rect width="18" height="18" x="3" y="3" rx="2"/>',
+  "memory-stick": '<path d="M12 12v-2"/><path d="M12 18v-2"/><path d="M16 12v-2"/><path d="M16 18v-2"/><path d="M2 11h1.5"/><path d="M20 18v-2"/><path d="M20.5 11H22"/><path d="M4 18v-2"/><path d="M8 12v-2"/><path d="M8 18v-2"/><rect x="2" y="6" width="20" height="10" rx="2"/>',
+  "rotate-cw": '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+  "octagon-x": '<path d="m15 9-6 6"/><path d="M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z"/><path d="m9 9 6 6"/>',
+  "copy": '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  "arrow-left": '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  "message-circle": '<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/>',
+  "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  "moon": '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
+  "log-out": '<path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>',
+  "cpu": '<path d="M12 20v2"/><path d="M12 2v2"/><path d="M17 20v2"/><path d="M17 2v2"/><path d="M2 12h2"/><path d="M2 17h2"/><path d="M2 7h2"/><path d="M20 12h2"/><path d="M20 17h2"/><path d="M20 7h2"/><path d="M7 20v2"/><path d="M7 2v2"/><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
+  "clock": '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+};
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = ICONS[name];
+  return svg;
+}
+
+function icons(scope) {
+  for (const slot of scope.querySelectorAll("i[data-icon]")) slot.replaceWith(icon(slot.dataset.icon));
+  return scope;
+}
+
+function applyTheme() {
+  document.documentElement.dataset.theme = localStorage.getItem("theme") ?? "dark";
+}
+
+applyTheme();
+
 async function api(path, body, method = "POST") {
   const options = body === undefined ? {} : {
     method,
@@ -13,7 +60,7 @@ async function api(path, body, method = "POST") {
 }
 
 function show(template) {
-  root.replaceChildren(document.getElementById(template).content.cloneNode(true));
+  root.replaceChildren(icons(document.getElementById(template).content.cloneNode(true)));
 }
 
 function form(id, submit) {
@@ -73,43 +120,113 @@ function element(tag, properties = {}, children = []) {
 }
 
 function pill(node, status) {
-  node.className = `pill ${status}`;
+  node.className = "pill";
   node.textContent = LABELS[status] || status;
   node.dataset.status = status;
 }
 
 function content(template) {
   const target = document.getElementById("content");
-  target.replaceChildren(document.getElementById(template).content.cloneNode(true));
+  target.replaceChildren(icons(document.getElementById(template).content.cloneNode(true)));
+}
+
+const PAGES = [
+  ["overview", "Overview", "layout-dashboard"],
+  ["console", "Console", "square-terminal"],
+  ["players", "Players", "users"],
+  ["plugins", "Plugins", "puzzle"],
+  ["files", "Files", "folder"],
+  ["logs", "Logs", "scroll-text"],
+  ["backups", "Backups", "database-backup"],
+  ["settings", "Settings", "settings"],
+];
+const THUMBS = { paper: "survival", purpur: "survival", fabric: "modded", forge: "modded", neoforge: "modded", vanilla: "creative" };
+const hasPlugins = (server) => ["paper", "purpur"].includes(server.type);
+const kind = (server) => `${KINDS[server.type]} · ${server.version}`;
+
+function link(id, href, label, glyph, active, extra = []) {
+  return element("a", { id, href, className: active ? "active" : "" }, [icon(glyph), element("span", { textContent: label }), ...extra]);
+}
+
+function renderNav(server, view, count) {
+  const nav = document.getElementById("nav");
+  if (!server) {
+    const badge = count ? [element("span", { className: "count", id: "servers-count", textContent: count })] : [];
+    nav.replaceChildren(link("nav-home", "#/servers", "Home", "house", view === "home", badge));
+    return;
+  }
+  const dot = element("span", { className: "dot", id: "sidebar-dot" });
+  dot.dataset.status = server.status;
+  nav.replaceChildren(
+    link("nav-back", "#/servers", "All servers", "arrow-left", false),
+    element("div", { className: "identity", id: "sidebar-server" }, [
+      element("strong", {}, [dot, server.name]),
+      element("span", { className: "muted", id: "sidebar-kind", textContent: `${kind(server)} · ${LABELS[server.status] || server.status}` }),
+    ]),
+    ...PAGES.filter(([page]) => page !== "plugins" || hasPlugins(server)).map(([page, label, glyph]) =>
+      link(`nav-${page}`, page === "overview" ? `#/servers/${server.name}` : `#/servers/${server.name}/${page}`, label, glyph,
+        page === view || (page === "files" && view === "edit"))),
+  );
+}
+
+function powerFor(status) {
+  if (status === "running" || status === "starting") return ["stop", "Stop", "square"];
+  if (status === "stopping") return ["kill", "Kill", "octagon-x"];
+  return ["start", "Start", "play"];
 }
 
 async function showServers() {
   content("servers-view");
-  const servers = await api("/servers");
   const list = document.getElementById("server-list");
+  const servers = await api("/servers");
+  renderNav(null, "home", servers.length);
   if (servers.length === 0) {
     list.append(element("p", { className: "empty", textContent: "No servers yet" }));
   }
   for (const server of servers) {
     const status = element("span");
     pill(status, server.status);
+    const ready = !["creating", "error"].includes(server.status) || server.type;
     const detail = server.error
       ? element("span", { className: "error-text", textContent: server.error })
-      : element("span", { className: "muted", textContent: server.type ? `${KINDS[server.type]} · ${server.version}` : "" });
-    const ready = !["creating", "error"].includes(server.status) || server.type;
-    list.append(element(ready ? "a" : "div", { className: "row", href: `#/servers/${server.name}`, id: `server-${server.name}` }, [
-      element("span", { className: "name", textContent: server.name }),
-      detail,
+      : element("span", { className: "muted", textContent: server.type ? `${kind(server)} · ${gigabytes(server.memory_mb)} · port ${server.port}` : "" });
+    const row = element("div", { className: "row", id: `server-${server.name}` }, [
+      element("img", { className: "thumb", src: `/images/${THUMBS[server.type] ?? "survival"}.jpg`, alt: "" }),
+      element("div", { className: "text" }, [
+        element(ready ? "a" : "span", { className: "name", href: `#/servers/${server.name}`, textContent: server.name }),
+        detail,
+      ]),
       status,
-    ]));
+    ]);
+    row.dataset.status = server.status;
+    if (ready) {
+      const [action, label, glyph] = powerFor(server.status);
+      const power = element("button", { type: "button", id: `power-${server.name}`, title: label, ariaLabel: `${label} ${server.name}` }, [icon(glyph)]);
+      power.addEventListener("click", async () => {
+        power.disabled = true;
+        await api(`/servers/${server.name}/${action}`, {}).catch(() => {});
+        route();
+      });
+      row.append(power);
+    }
+    list.append(row);
   }
-  if (servers.some((server) => server.status === "creating")) {
-    refresh = setTimeout(route, 1000);
-  }
-  const summary = document.getElementById("resources");
+  const running = servers.filter((server) => ["running", "starting", "stopping"].includes(server.status));
+  const players = await Promise.all(running.map((server) =>
+    api(`/servers/${server.name}/stats?hours=1`).then((stats) => stats.live?.players?.online ?? 0, () => 0)));
   const resources = await api("/resources");
-  summary.textContent =
-    `Free memory: ${gigabytes(resources.free_memory_mb)} of ${gigabytes(resources.total_memory_mb)} · Free disk: ${gigabytes(resources.free_disk_mb)} of ${gigabytes(resources.total_disk_mb)}`;
+  if (!list.isConnected) return;
+  document.getElementById("summary-servers").textContent = servers.length;
+  document.getElementById("summary-online").textContent = servers.filter((server) => server.status === "running").length;
+  document.getElementById("summary-players").textContent = players.reduce((sum, online) => sum + online, 0);
+  document.getElementById("summary-memory").textContent = gigabytes(running.reduce((sum, server) => sum + server.memory_mb, 0));
+  const meter = (label, bar, free, total) => {
+    document.getElementById(label).textContent = `${gigabytes(free)} free of ${gigabytes(total)}`;
+    document.getElementById(bar).style.width = `${total ? (1 - free / total) * 100 : 0}%`;
+  };
+  meter("free-memory", "memory-bar", resources.free_memory_mb, resources.total_memory_mb);
+  meter("free-disk", "disk-bar", resources.free_disk_mb, resources.total_disk_mb);
+  refresh = setTimeout(route, servers.some((server) => server.status === "creating") ? 1000 : 5000);
 }
 
 function gigabytes(megabytes) {
@@ -241,6 +358,7 @@ async function checkJava() {
 
 function showCreate() {
   content("create-view");
+  renderNav(null, "create");
   for (const radio of document.querySelectorAll("input[name=type]")) {
     radio.addEventListener("change", loadVersions);
   }
@@ -275,6 +393,8 @@ function showCreate() {
   loadVersions();
 }
 
+const ACTIONS = { start: ["Start", "play"], stop: ["Stop", "square"], restart: ["Restart", "rotate-cw"], kill: ["Kill", "octagon-x"] };
+
 function actionsFor(status) {
   if (status === "running" || status === "starting") return ["stop", "restart"];
   if (status === "stopping") return ["kill"];
@@ -285,12 +405,11 @@ function renderActions(name, status) {
   const box = document.getElementById("server-actions");
   if (!box) return;
   pill(document.getElementById("server-status"), status);
-  box.replaceChildren(...actionsFor(status).map((action) => {
-    const button = element("button", {
-      id: `action-${action}`,
-      textContent: action[0].toUpperCase() + action.slice(1),
-      className: action === "start" ? "" : "ghost",
-    });
+  const dot = document.getElementById("sidebar-dot");
+  if (dot) dot.dataset.status = status;
+  box.replaceChildren(...actionsFor(status).map((action, index) => {
+    const [label, glyph] = ACTIONS[action];
+    const button = element("button", { id: `action-${action}`, type: "button", className: index === 0 ? "" : "ghost" }, [icon(glyph), label]);
     button.addEventListener("click", async () => {
       document.getElementById("action-error").textContent = "";
       try {
@@ -675,27 +794,28 @@ async function showPlugins(name) {
 }
 
 function tab(template) {
-  document.getElementById("tab").replaceChildren(document.getElementById(template).content.cloneNode(true));
+  document.getElementById("tab").replaceChildren(icons(document.getElementById(template).content.cloneNode(true)));
 }
 
-async function showServer(name, view = "console", path = "") {
-  content("server-view");
-  const server = await api(`/servers/${name}`);
-  document.getElementById("server-name").textContent = server.name;
-  document.getElementById("server-kind").textContent = `${KINDS[server.type]} ${server.version} · ${server.memory_mb} MB RAM · port ${server.port}`;
-  document.getElementById("tab-plugins").hidden = !["paper", "purpur"].includes(server.type);
-  for (const link of document.querySelectorAll("#server-tabs a")) {
-    const target = link.dataset.tab;
-    link.href = target === "console" ? `#/servers/${name}` : `#/servers/${name}/${target}`;
-    link.classList.toggle("active", target === view || (target === "files" && view === "edit"));
-  }
-  const pages = { settings: showSettings, logs: showLogs, files: showFiles, edit: showEditor, backups: showBackups, players: showPlayers, plugins: showPlugins };
-  if (pages[view]) {
-    renderActions(name, server.status);
-    return pages[view](name, path);
-  }
-  tab("console-tab");
-  renderActions(name, server.status);
+async function showOverview(server) {
+  const name = server.name;
+  document.getElementById("server-name").textContent = name;
+  document.getElementById("server-kind").textContent = `${kind(server)} · ${gigabytes(server.memory_mb)}`;
+  document.getElementById("hero-console").href = `#/servers/${name}/console`;
+  document.getElementById("hero-settings").href = `#/servers/${name}/settings`;
+  const address = `${location.hostname}:${server.port}`;
+  document.getElementById("server-address").textContent = address;
+  const copy = document.getElementById("copy-address");
+  copy.addEventListener("click", async () => {
+    const copied = await navigator.clipboard?.writeText(address).then(() => true, () => false);
+    copy.querySelector("span").textContent = copied ? "Copied" : "Copy failed";
+  });
+  document.getElementById("server-details").append(...[
+    ["Software", KINDS[server.type]],
+    ["Minecraft", server.version],
+    ["Memory", gigabytes(server.memory_mb)],
+    ["Port", server.port],
+  ].flatMap(([label, text]) => [element("dt", { textContent: label }), element("dd", { textContent: text })]));
   for (const button of document.querySelectorAll("#ranges button")) {
     button.addEventListener("click", () => {
       statsHours = Number(button.dataset.hours);
@@ -704,6 +824,25 @@ async function showServer(name, view = "console", path = "") {
     });
   }
   showStats(name);
+}
+
+function showConsole(name) {
+  tab("console-tab");
+  document.getElementById("console-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const input = document.getElementById("console-input");
+    if (input.value.trim() && socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ command: input.value }));
+    }
+    input.value = "";
+  });
+}
+
+async function showServer(name, view = "overview", path = "") {
+  const server = await api(`/servers/${name}`);
+  renderNav(server, view);
+  content(view === "overview" ? "overview-view" : "server-view");
+  renderActions(name, server.status);
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   socket = new WebSocket(`${scheme}://${location.host}/ws/servers/${name}`);
   socket.addEventListener("message", (event) => {
@@ -714,15 +853,11 @@ async function showServer(name, view = "console", path = "") {
       renderActions(name, data.status);
     }
   });
-  const open = socket;
-  document.getElementById("console-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const input = document.getElementById("console-input");
-    if (input.value.trim() && open.readyState === WebSocket.OPEN) {
-      open.send(JSON.stringify({ command: input.value }));
-    }
-    input.value = "";
-  });
+  if (view === "overview") return showOverview(server);
+  const page = PAGES.find(([page]) => page === (view === "edit" ? "files" : view));
+  document.getElementById("page-title").textContent = page ? page[1] : name;
+  const pages = { console: showConsole, settings: showSettings, logs: showLogs, files: showFiles, edit: showEditor, backups: showBackups, players: showPlayers, plugins: showPlugins };
+  return pages[view]?.(name, path);
 }
 
 async function route() {
@@ -747,6 +882,14 @@ async function route() {
 function showApp(user) {
   show("app-view");
   document.getElementById("user-name").textContent = user;
+  const theme = document.getElementById("theme");
+  const paintTheme = () => theme.replaceChildren(icon(document.documentElement.dataset.theme === "light" ? "moon" : "sun"));
+  paintTheme();
+  theme.addEventListener("click", () => {
+    localStorage.setItem("theme", document.documentElement.dataset.theme === "light" ? "dark" : "light");
+    applyTheme();
+    paintTheme();
+  });
   document.getElementById("logout").addEventListener("click", async () => {
     await api("/logout", {});
     await boot();

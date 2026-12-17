@@ -36,10 +36,18 @@
 <template id="app-view">
   <div class="shell">
     <nav class="sidebar">
-      <div class="logo">Blocky</div>
-      <a href="#/servers" class="active">Servers</a>
+      <a class="brand" href="#/servers">
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,2 22,7.5 12,13 2,7.5" class="face-top"/><polygon points="2,7.5 12,13 12,23 2,17.5" class="face-left"/><polygon points="22,7.5 12,13 12,23 22,17.5" class="face-right"/></svg>
+        <span><strong>Blocky</strong><small>Minecraft servers, made simple.</small></span>
+      </a>
+      <div class="nav" id="nav"></div>
       <div class="grow"></div>
-      <div class="user"><span id="user-name"></span><button id="logout" class="ghost">Sign out</button></div>
+      <div class="footer">
+        <span class="user" id="user-name"></span>
+        <button type="button" class="icon-button" id="theme" aria-label="Switch theme"></button>
+        <a class="icon-button" id="community" href="https://github.com/mati9012/blocky" target="_blank" rel="noopener" aria-label="Community"><i data-icon="message-circle"></i></a>
+        <button type="button" class="icon-button" id="logout" aria-label="Sign out"><i data-icon="log-out"></i></button>
+      </div>
     </nav>
     <section class="content" id="content"></section>
   </div>
@@ -47,42 +55,58 @@
 
 <template id="servers-view">
   <div class="head">
-    <h1>Servers</h1>
+    <h1>Home</h1>
     <div class="grow"></div>
-    <a class="button" id="new-server" href="#/create">New server</a>
+    <a class="button" id="new-server" href="#/create"><i data-icon="plus"></i>New server</a>
   </div>
-  <div class="card list" id="server-list"></div>
-  <p class="muted" id="resources"></p>
+  <div class="summary">
+    <div class="card tile"><i data-icon="server"></i><div><span class="muted">Servers</span><strong id="summary-servers">0</strong></div></div>
+    <div class="card tile"><i data-icon="play"></i><div><span class="muted">Online</span><strong id="summary-online">0</strong></div></div>
+    <div class="card tile"><i data-icon="users"></i><div><span class="muted">Players</span><strong id="summary-players">0</strong></div></div>
+    <div class="card tile"><i data-icon="memory-stick"></i><div><span class="muted">Memory in use</span><strong id="summary-memory">0.0 GB</strong></div></div>
+  </div>
+  <section class="card section" id="resources">
+    <h2>This computer</h2>
+    <div class="meter"><span class="muted">Memory</span><strong id="free-memory"></strong><div class="bar"><div id="memory-bar"></div></div></div>
+    <div class="meter"><span class="muted">Disk</span><strong id="free-disk"></strong><div class="bar"><div id="disk-bar"></div></div></div>
+  </section>
+  <section class="card section">
+    <h2>Servers</h2>
+    <div class="list" id="server-list"></div>
+  </section>
 </template>
 
 <template id="server-view">
   <div class="head">
-    <a href="#/servers" class="back">Servers</a>
-    <h1 id="server-name"></h1>
+    <h1 id="page-title"></h1>
     <span class="pill" id="server-status"></span>
     <div class="grow"></div>
     <div class="actions" id="server-actions"></div>
   </div>
-  <p class="muted" id="server-kind"></p>
   <p class="error" id="action-error" role="alert"></p>
-  <nav class="tabs" id="server-tabs">
-    <a data-tab="console" id="tab-console">Console</a>
-    <a data-tab="players" id="tab-players">Players</a>
-    <a data-tab="settings" id="tab-settings">Settings</a>
-    <a data-tab="logs" id="tab-logs">Logs</a>
-    <a data-tab="plugins" id="tab-plugins">Plugins</a>
-    <a data-tab="files" id="tab-files">Files</a>
-    <a data-tab="backups" id="tab-backups">Backups</a>
-  </nav>
   <div id="tab"></div>
 </template>
 
-<template id="console-tab">
+<template id="overview-view">
+  <section class="card hero">
+    <img src="/images/hero.jpg" alt="">
+    <div class="hero-text">
+      <span class="pill" id="server-status"></span>
+      <h1 id="server-name"></h1>
+      <p class="muted" id="server-kind"></p>
+      <div class="actions">
+        <div class="actions" id="server-actions"></div>
+        <a class="button quiet" id="hero-console"><i data-icon="square-terminal"></i>Console</a>
+        <a class="button quiet" id="hero-settings"><i data-icon="settings"></i>Settings</a>
+      </div>
+    </div>
+  </section>
+  <p class="error" id="action-error" role="alert"></p>
   <div class="stats">
-    <div class="card stat"><span class="muted">CPU</span><strong id="stat-cpu">Offline</strong><svg id="chart-cpu" viewBox="0 0 120 32" preserveAspectRatio="none"></svg></div>
-    <div class="card stat"><span class="muted">Memory</span><strong id="stat-memory">Offline</strong><svg id="chart-memory" viewBox="0 0 120 32" preserveAspectRatio="none"></svg></div>
-    <div class="card stat"><span class="muted">Players</span><strong id="stat-players">Offline</strong><svg id="chart-players" viewBox="0 0 120 32" preserveAspectRatio="none"></svg></div>
-    <div class="card stat"><span class="muted">Uptime</span><strong id="stat-uptime">Offline</strong>
+    <div class="card stat"><span class="muted"><i data-icon="cpu"></i>CPU</span><strong id="stat-cpu">Offline</strong><svg id="chart-cpu" viewBox="0 0 120 32" preserveAspectRatio="none"></svg></div>
+    <div class="card stat"><span class="muted"><i data-icon="memory-stick"></i>Memory</span><strong id="stat-memory">Offline</strong><svg id="chart-memory" viewBox="0 0 120 32" preserveAspectRatio="none"></svg></div>
+    <div class="card stat"><span class="muted"><i data-icon="users"></i>Players</span><strong id="stat-players">Offline</strong><svg id="chart-players" viewBox="0 0 120 32" preserveAspectRatio="none"></svg></div>
+    <div class="card stat"><span class="muted"><i data-icon="clock"></i>Uptime</span><strong id="stat-uptime">Offline</strong>
       <div class="ranges" id="ranges">
         <button type="button" class="small" data-hours="1">1h</button>
         <button type="button" class="small" data-hours="24">24h</button>
@@ -90,6 +114,23 @@
       </div>
     </div>
   </div>
+  <div class="grid">
+    <section class="card section" id="connect">
+      <h2>Connect</h2>
+      <p class="muted">Players join with this address in Minecraft</p>
+      <div class="address">
+        <code id="server-address"></code>
+        <button type="button" id="copy-address"><i data-icon="copy"></i><span>Copy</span></button>
+      </div>
+    </section>
+    <section class="card section" id="details">
+      <h2>Details</h2>
+      <dl class="details" id="server-details"></dl>
+    </section>
+  </div>
+</template>
+
+<template id="console-tab">
   <div class="card console">
     <div class="log" id="console-log"></div>
     <form class="command" id="console-form">
@@ -202,7 +243,6 @@
 <template id="create-view">
   <form id="create-form" class="create">
     <div class="head">
-      <a href="#/servers" class="back">Servers</a>
       <h1>Create Server</h1>
     </div>
     <div class="grid">

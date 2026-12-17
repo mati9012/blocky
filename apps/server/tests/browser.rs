@@ -71,7 +71,35 @@ async fn administrator_sets_up_signs_out_and_signs_in() {
     fill(&page, "#setup-code", panel.code.as_deref().unwrap()).await;
     click(&page, "#setup-submit").await;
     assert_eq!(text(&page, "#user-name").await, "admin");
-    assert_eq!(text(&page, ".content h1").await, "Servers");
+    assert_eq!(text(&page, ".content h1").await, "Home");
+    let theme = "document.documentElement.dataset.theme";
+    assert_eq!(
+        page.evaluate(theme)
+            .await
+            .unwrap()
+            .into_value::<String>()
+            .unwrap(),
+        "dark"
+    );
+    click(&page, "#theme").await;
+    assert_eq!(
+        page.evaluate(theme)
+            .await
+            .unwrap()
+            .into_value::<String>()
+            .unwrap(),
+        "light"
+    );
+    page.reload().await.unwrap();
+    assert_eq!(text(&page, "#user-name").await, "admin");
+    assert_eq!(
+        page.evaluate(theme)
+            .await
+            .unwrap()
+            .into_value::<String>()
+            .unwrap(),
+        "light"
+    );
     click(&page, "#logout").await;
     assert_eq!(text(&page, "#login-form h1").await, "Sign in");
     fill(&page, "#login-username", "admin").await;
@@ -105,11 +133,17 @@ async fn administrator_runs_a_server_from_the_console_page() {
     click(&page, "#login-submit").await;
     assert_eq!(text(&page, "#server-survival .name").await, "survival");
     assert_eq!(text(&page, "#server-survival .pill").await, "Offline");
+    wait_for_text(&page, "#summary-servers", "1").await;
+    click(&page, "#power-survival").await;
+    wait_for_text(&page, "#server-survival .pill", "Online").await;
+    wait_for_text(&page, "#summary-online", "1").await;
     click(&page, "#server-survival").await;
     assert_eq!(text(&page, "#server-name").await, "survival");
-    click(&page, "#action-start").await;
-    wait_for_text(&page, "#console-log", "Done (").await;
     wait_for_text(&page, "#server-status", "Online").await;
+    wait_for_text(&page, "#sidebar-server", "Paper").await;
+    click(&page, "#nav-console").await;
+    wait_for_text(&page, "#page-title", "Console").await;
+    wait_for_text(&page, "#console-log", "Done (").await;
     fill(&page, "#console-input", "say hi").await;
     click(&page, "#console-send").await;
     wait_for_text(&page, "#console-log", "command: say hi").await;
@@ -190,7 +224,7 @@ async fn administrator_edits_server_properties() {
     click(&page, "#login-submit").await;
     click(&page, "#server-survival").await;
     assert_eq!(text(&page, "#server-name").await, "survival");
-    click(&page, "#tab-settings").await;
+    click(&page, "#nav-settings").await;
     click(&page, "#prop-pvp").await;
     page.evaluate("document.getElementById('prop-motd').value = ''")
         .await
@@ -233,7 +267,7 @@ async fn administrator_reads_logs() {
     click(&page, "#login-submit").await;
     click(&page, "#server-survival").await;
     assert_eq!(text(&page, "#server-name").await, "survival");
-    click(&page, "#tab-logs").await;
+    click(&page, "#nav-logs").await;
     assert_eq!(text(&page, "#log-file-0").await, "latest.log");
     wait_for_text(&page, "#log-text", "Done (1.0s)!").await;
     click(&page, "#log-file-1").await;
@@ -257,7 +291,7 @@ async fn administrator_manages_files() {
     click(&page, "#login-submit").await;
     click(&page, "#server-survival").await;
     assert_eq!(text(&page, "#server-name").await, "survival");
-    click(&page, "#tab-files").await;
+    click(&page, "#nav-files").await;
     wait_for_text(&page, "#entry-0 .name", "plugins").await;
     click(&page, "#entry-0 .name").await;
     wait_for_text(&page, "#files-path", "plugins").await;
@@ -319,7 +353,7 @@ async fn administrator_backs_up_and_restores() {
     click(&page, "#login-submit").await;
     click(&page, "#server-survival").await;
     assert_eq!(text(&page, "#server-name").await, "survival");
-    click(&page, "#tab-backups").await;
+    click(&page, "#nav-backups").await;
     wait_for_text(&page, "#backup-list", "No backups yet").await;
     click(&page, "#backup-create").await;
     wait_for_text(&page, "#backups-message", "Created backup").await;
@@ -360,17 +394,24 @@ async fn administrator_sees_stats_and_manages_players() {
     fill(&page, "#login-username", "admin").await;
     fill(&page, "#login-password", PASSWORD).await;
     click(&page, "#login-submit").await;
-    wait_for_text(&page, "#resources", "Free memory:").await;
+    wait_for_text(&page, "#free-memory", " GB free of ").await;
+    wait_for_text(&page, "#free-disk", " GB free of ").await;
     click(&page, "#server-survival").await;
     assert_eq!(text(&page, "#stat-cpu").await, "Offline");
+    wait_for_text(&page, "#server-address", "127.0.0.1:25565").await;
     click(&page, "#action-start").await;
-    wait_for_text(&page, "#console-log", "Done (").await;
     wait_for_text(&page, "#stat-memory", " MB").await;
+    click(&page, "#nav-console").await;
+    wait_for_text(&page, "#console-log", "Done (").await;
     fill(&page, "#console-input", "join Alex").await;
     click(&page, "#console-send").await;
     wait_for_text(&page, "#console-log", "Alex joined the game").await;
+    click(&page, "#nav-overview").await;
     wait_for_text(&page, "#stat-players", "1 / 4").await;
-    click(&page, "#tab-players").await;
+    click(&page, "#nav-back").await;
+    wait_for_text(&page, "#summary-players", "1").await;
+    click(&page, "#server-survival").await;
+    click(&page, "#nav-players").await;
     wait_for_text(&page, "#player-0 .name", "Alex").await;
     assert_eq!(text(&page, "#players-heading").await, "Online 1 / 4");
     click(&page, "#player-0-kick").await;
@@ -399,7 +440,7 @@ async fn administrator_manages_plugins() {
     click(&page, "#login-submit").await;
     click(&page, "#server-survival").await;
     assert_eq!(text(&page, "#server-name").await, "survival");
-    click(&page, "#tab-plugins").await;
+    click(&page, "#nav-plugins").await;
     wait_for_text(&page, "#plugin-0 .name", "Essentials.jar").await;
     click(&page, "#plugin-0-disable").await;
     wait_for_text(&page, "#plugins-message", "Disabled Essentials.jar").await;

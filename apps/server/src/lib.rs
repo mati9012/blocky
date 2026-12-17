@@ -158,6 +158,7 @@ fn router(app: Shared) -> Router {
             get(|| page("text/css; charset=utf-8", include_str!("../web/app.css"))),
         )
         .route("/fonts/{weight}", get(font))
+        .route("/images/{name}", get(image))
         .route("/api/v1/status", get(status))
         .route("/api/v1/setup", post(setup))
         .route("/api/v1/login", post(login))
@@ -186,6 +187,17 @@ async fn font(axum::extract::Path(weight): axum::extract::Path<String>) -> Respo
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     ([(CONTENT_TYPE, "font/ttf")], bytes).into_response()
+}
+
+async fn image(axum::extract::Path(name): axum::extract::Path<String>) -> Response {
+    let bytes: &'static [u8] = match name.as_str() {
+        "hero.jpg" => include_bytes!("../../desktop/assets/images/hero.jpg"),
+        "survival.jpg" => include_bytes!("../../desktop/assets/images/survival.jpg"),
+        "modded.jpg" => include_bytes!("../../desktop/assets/images/modded.jpg"),
+        "creative.jpg" => include_bytes!("../../desktop/assets/images/creative.jpg"),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    ([(CONTENT_TYPE, "image/jpeg")], bytes).into_response()
 }
 
 async fn same_origin(request: Request, next: Next) -> Response {
