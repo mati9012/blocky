@@ -104,7 +104,6 @@ fn vanilla_servers_have_no_plugins() {
         .stderr("error: server survival does not support plugins; use Paper or Purpur\n");
 }
 
-#[cfg(unix)]
 #[test]
 fn changes_on_a_running_server_ask_for_a_restart() {
     let home = home("running", "paper");

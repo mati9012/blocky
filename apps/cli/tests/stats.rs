@@ -30,7 +30,6 @@ fn blocky(home: &PathBuf, args: &[&str]) -> Command {
     command
 }
 
-#[cfg(unix)]
 #[test]
 fn lists_players_online_from_the_server_ping() {
     let home = home("players", 25_711);
@@ -60,7 +59,6 @@ fn lists_players_online_from_the_server_ping() {
     running.stop();
 }
 
-#[cfg(unix)]
 #[test]
 fn records_a_sample_while_the_server_runs() {
     let home = home("samples", 25_712);

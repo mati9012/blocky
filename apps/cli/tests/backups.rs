@@ -125,7 +125,6 @@ fn restore_brings_back_files_and_keeps_the_current_state() {
         .stderr("error: server survival has no backup missing.zip\n");
 }
 
-#[cfg(unix)]
 #[test]
 fn running_server_is_not_backed_up_or_restored() {
     let home = home("running");
