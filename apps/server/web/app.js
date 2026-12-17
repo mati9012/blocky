@@ -278,14 +278,177 @@ async function showLogs(name, chosen) {
     button.addEventListener("click", () => open(file));
     return button;
   }));
-  await open(chosen ?? files[0]);
+  await open(chosen || files[0]);
+}
+
+function ask(message, value, label) {
+  const form = document.getElementById("ask");
+  const input = document.getElementById("ask-input");
+  document.getElementById("ask-message").textContent = message;
+  document.getElementById("ask-submit").textContent = label;
+  input.hidden = value === null;
+  input.value = value ?? "";
+  form.hidden = false;
+  if (value !== null) input.focus();
+  return new Promise((resolve) => {
+    const finish = (answer) => {
+      form.hidden = true;
+      form.onsubmit = null;
+      document.getElementById("ask-cancel").onclick = null;
+      resolve(answer);
+    };
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      finish(value === null ? true : input.value.trim());
+    };
+    document.getElementById("ask-cancel").onclick = () => finish(null);
+  });
+}
+
+async function overwriting(attempt) {
+  try {
+    return await attempt(false);
+  } catch (error) {
+    if (!error.message.endsWith("already exists")) throw error;
+    const replace = await ask(`${error.message.replace(/ already exists$/, "")} already exists. Replace it?`, null, "Replace");
+    return replace ? attempt(true) : null;
+  }
+}
+
+function size(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+}
+
+const joinPath = (folder, file) => (folder ? `${folder}/${file}` : file);
+const filesLink = (name, path) => `#/servers/${name}/files?path=${encodeURIComponent(path)}`;
+
+function crumbs(target, name, path) {
+  const nav = document.getElementById(target);
+  nav.append(element("a", { href: filesLink(name, ""), textContent: "server" }));
+  let current = "";
+  for (const part of path.split("/").filter(Boolean)) {
+    current = joinPath(current, part);
+    nav.append(element("span", { textContent: "/" }), element("a", { href: filesLink(name, current), textContent: part }));
+  }
+}
+
+async function showFiles(name, folder) {
+  tab("files-tab");
+  crumbs("files-path", name, folder);
+  const base = `/servers/${name}/files`;
+  const error = document.getElementById("files-error");
+  const entries = await api(`${base}?path=${encodeURIComponent(folder)}`);
+  const reload = () => showFiles(name, folder);
+  const run = async (work) => {
+    error.textContent = "";
+    try {
+      if ((await work()) !== null) await reload();
+    } catch (failure) {
+      error.textContent = failure.message;
+    }
+  };
+  const list = document.getElementById("file-list");
+  if (entries.length === 0) list.append(element("p", { className: "empty", textContent: "This folder is empty" }));
+  entries.forEach((entry, index) => {
+    const path = joinPath(folder, entry.name);
+    const open = element("span", { className: `name${entry.folder ? " folder" : ""}`, textContent: entry.name });
+    open.addEventListener("click", () => {
+      location.hash = entry.folder ? filesLink(name, path) : `#/servers/${name}/edit?path=${encodeURIComponent(path)}`;
+    });
+    const action = (label, work) => {
+      const button = element("button", { type: "button", className: "small", textContent: label, id: `entry-${index}-${label.toLowerCase()}` });
+      button.addEventListener("click", () => run(work));
+      return button;
+    };
+    const transfer = (mode, label) => action(label, async () => {
+      const target = await ask(`${label} ${entry.name} to folder`, folder, label);
+      if (target === null) return null;
+      return overwriting((overwrite) => api(`${base}/transfer`, { from: path, folder: target, mode, overwrite }));
+    });
+    list.append(element("div", { className: "entry", id: `entry-${index}` }, [
+      open,
+      element("span", { className: "muted size", textContent: entry.folder ? "" : size(entry.size) }),
+      action("Rename", async () => {
+        const to = await ask(`Rename ${entry.name} to`, entry.name, "Rename");
+        if (to === null || to === entry.name) return null;
+        return overwriting((overwrite) => api(`${base}/rename`, { from: path, to, overwrite }));
+      }),
+      transfer("move", "Move"),
+      transfer("copy", "Copy"),
+      element("a", { className: "small", id: `entry-${index}-download`, textContent: "Download", href: `/api/v1${base}/download?path=${encodeURIComponent(path)}`, download: "" }),
+      action("Delete", async () => {
+        const sure = await ask(`Delete ${entry.name}${entry.folder ? " and everything in it" : ""}? This cannot be undone.`, null, "Delete");
+        return sure ? api(`${base}?path=${encodeURIComponent(path)}`, {}, "DELETE") : null;
+      }),
+    ]));
+  });
+  document.getElementById("files-new-folder").addEventListener("click", () => run(async () => {
+    const folderName = await ask("New folder name", "", "Create");
+    return folderName ? api(`${base}/folder`, { path: joinPath(folder, folderName) }) : null;
+  }));
+  const upload = (files) => run(async () => {
+    for (const file of files) {
+      const send = async (overwrite) => {
+        const query = new URLSearchParams({ folder, file: file.name, overwrite });
+        const response = await fetch(`/api/v1${base}/upload?${query}`, { method: "POST", body: file });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || response.statusText);
+        return data;
+      };
+      await overwriting(send);
+    }
+  });
+  const input = document.getElementById("files-input");
+  document.getElementById("files-upload").addEventListener("click", () => input.click());
+  input.addEventListener("change", () => upload([...input.files]));
+  list.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    list.classList.add("over");
+  });
+  list.addEventListener("dragleave", () => list.classList.remove("over"));
+  list.addEventListener("drop", (event) => {
+    event.preventDefault();
+    list.classList.remove("over");
+    upload([...event.dataTransfer.files]);
+  });
+}
+
+async function showEditor(name, path) {
+  tab("editor-tab");
+  const parts = path.split("/");
+  const file = parts.pop();
+  crumbs("editor-path", name, parts.join("/"));
+  document.getElementById("editor-path").append(element("span", { textContent: "/" }), element("strong", { textContent: file }));
+  const url = `/api/v1/servers/${name}/files/text?path=${encodeURIComponent(path)}`;
+  const text = document.getElementById("editor-text");
+  const message = document.getElementById("editor-message");
+  const save = document.getElementById("editor-save");
+  const response = await fetch(url);
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    text.hidden = true;
+    save.replaceWith(element("a", { className: "button", id: "editor-download", textContent: "Download", href: `/api/v1/servers/${name}/files/download?path=${encodeURIComponent(path)}`, download: "" }));
+    message.className = "message failed";
+    message.textContent = data.error || response.statusText;
+    return;
+  }
+  text.value = await response.text();
+  save.addEventListener("click", async () => {
+    const result = await fetch(url, { method: "PUT", body: text.value });
+    const data = await result.json().catch(() => ({}));
+    message.className = result.ok ? "message" : "message failed";
+    message.textContent = result.ok ? data.message : data.error || result.statusText;
+  });
 }
 
 function tab(template) {
   document.getElementById("tab").replaceChildren(document.getElementById(template).content.cloneNode(true));
 }
 
-async function showServer(name, view = "console") {
+async function showServer(name, view = "console", path = "") {
   content("server-view");
   const server = await api(`/servers/${name}`);
   document.getElementById("server-name").textContent = server.name;
@@ -293,11 +456,12 @@ async function showServer(name, view = "console") {
   for (const link of document.querySelectorAll("#server-tabs a")) {
     const target = link.dataset.tab;
     link.href = target === "console" ? `#/servers/${name}` : `#/servers/${name}/${target}`;
-    link.classList.toggle("active", target === view);
+    link.classList.toggle("active", target === view || (target === "files" && view === "edit"));
   }
-  if (view === "settings" || view === "logs") {
+  const pages = { settings: showSettings, logs: showLogs, files: showFiles, edit: showEditor };
+  if (pages[view]) {
     renderActions(name, server.status);
-    return view === "settings" ? showSettings(name) : showLogs(name);
+    return pages[view](name, path);
   }
   tab("console-tab");
   renderActions(name, server.status);
@@ -325,10 +489,12 @@ async function route() {
     socket = null;
   }
   clearTimeout(refresh);
-  const [, page, name, view] = location.hash.split("/");
+  const [address, query] = location.hash.split("?");
+  const [, page, name, view] = address.split("/");
+  const path = new URLSearchParams(query).get("path") ?? "";
   try {
     if (page === "create") showCreate();
-    else if (page === "servers" && name) await showServer(decodeURIComponent(name), view);
+    else if (page === "servers" && name) await showServer(decodeURIComponent(name), view, path);
     else await showServers();
   } catch (error) {
     if (error.message === "Sign in first") return boot();

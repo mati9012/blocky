@@ -91,3 +91,22 @@ h2 { margin: 0; font-size: 17px; font-weight: 700; }
 .files-list button.active { color: var(--bg); background: var(--text); }
 .viewer { flex: 1; min-width: 0; padding: 16px; }
 .viewer pre { margin: 0; font-family: ui-monospace, Menlo, monospace; font-size: 12px; line-height: 1.6; color: var(--muted); white-space: pre-wrap; word-break: break-all; max-height: 70vh; overflow: auto; }
+.crumbs { display: flex; gap: 6px; align-items: center; font-weight: 600; }
+.crumbs a { color: var(--muted); text-decoration: none; }
+.crumbs a:hover, .crumbs a:last-child { color: var(--text); }
+.crumbs span { color: var(--muted); }
+button.quiet { color: var(--text); background: var(--track); }
+button.small { padding: 6px 10px; font-size: 12px; border-radius: 8px; color: var(--muted); background: transparent; }
+button.small:hover, a.small:hover { color: var(--text); background: var(--track); }
+a.small { padding: 6px 10px; font-size: 12px; font-weight: 700; border-radius: 8px; color: var(--muted); text-decoration: none; }
+.ask { display: flex; gap: 12px; align-items: center; padding: 12px 16px; }
+.ask[hidden], .ask input[hidden] { display: none; }
+.ask input { flex: 1; }
+.ask span { font-weight: 600; }
+.drop.over { outline: 2px dashed var(--accent); outline-offset: 4px; }
+.entry { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; }
+.entry:hover { background: var(--track); }
+.entry .name { flex: 1; min-width: 0; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry .folder::before { content: "▸ "; color: var(--accent); }
+.entry .size { width: 90px; text-align: right; }
+.editor { width: 100%; min-height: 60vh; box-sizing: border-box; padding: 16px; font-family: ui-monospace, Menlo, monospace; font-size: 13px; line-height: 1.6; color: var(--text); resize: vertical; }

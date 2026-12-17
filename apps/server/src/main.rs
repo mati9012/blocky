@@ -1,5 +1,6 @@
 mod auth;
 mod create;
+mod files;
 mod servers;
 mod settings;
 
@@ -206,6 +207,7 @@ fn router(app: Shared) -> Router {
         .merge(servers::routes())
         .merge(create::routes())
         .merge(settings::routes())
+        .merge(files::routes())
         .layer(middleware::from_fn(same_origin))
         .with_state(app)
 }

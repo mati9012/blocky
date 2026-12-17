@@ -234,7 +234,7 @@ fn root(home: &Path, name: &str) -> Result<PathBuf, Error> {
     Ok(load(home, name)?.directory.join("server"))
 }
 
-fn existing(home: &Path, name: &str, path: &str) -> Result<PathBuf, Error> {
+pub fn existing(home: &Path, name: &str, path: &str) -> Result<PathBuf, Error> {
     let resolved = resolve(home, name, path)?;
     if resolved.symlink_metadata().is_err() {
         return Err(Error::FileNotFound(path.to_string()));

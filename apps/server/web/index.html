@@ -68,6 +68,7 @@
     <a data-tab="console" id="tab-console">Console</a>
     <a data-tab="settings" id="tab-settings">Settings</a>
     <a data-tab="logs" id="tab-logs">Logs</a>
+    <a data-tab="files" id="tab-files">Files</a>
   </nav>
   <div id="tab"></div>
 </template>
@@ -90,6 +91,35 @@
       <pre id="log-text"></pre>
     </div>
   </div>
+</template>
+
+<template id="files-tab">
+  <div class="head">
+    <nav class="crumbs" id="files-path"></nav>
+    <div class="grow"></div>
+    <button type="button" class="quiet" id="files-new-folder">New folder</button>
+    <button type="button" id="files-upload">Upload</button>
+    <input type="file" id="files-input" multiple hidden>
+  </div>
+  <form class="card ask" id="ask" hidden>
+    <span id="ask-message"></span>
+    <input id="ask-input" autocomplete="off">
+    <button type="submit" id="ask-submit"></button>
+    <button type="button" class="quiet" id="ask-cancel">Cancel</button>
+  </form>
+  <p class="error" id="files-error" role="alert"></p>
+  <div class="card list drop" id="file-list"></div>
+  <p class="muted">Drop files on the list to upload them here. Uploads are limited to 512 MB.</p>
+</template>
+
+<template id="editor-tab">
+  <div class="head">
+    <nav class="crumbs" id="editor-path"></nav>
+    <div class="grow"></div>
+    <p class="message" id="editor-message" role="status"></p>
+    <button type="button" id="editor-save">Save</button>
+  </div>
+  <textarea id="editor-text" class="card editor" spellcheck="false"></textarea>
 </template>
 
 <template id="settings-tab">

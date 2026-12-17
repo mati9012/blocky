@@ -69,11 +69,16 @@ async fn write(
     Json(body): Json<Changes>,
 ) -> Result<Json<Value>, Failure> {
     properties::write(&app.home, &name, &body.changes).map_err(invalid)?;
+    let message = saved(&app, &name)?;
+    Ok(Json(json!({ "message": message })))
+}
+
+pub fn saved(app: &Shared, name: &str) -> Result<String, Failure> {
     let running = app
         .supervisor
         .lock()
         .expect("supervisor lock")
-        .is_running(&name)
+        .is_running(name)
         || servers::list(&app.home)?.iter().any(|server| {
             server.name == name
                 && matches!(
@@ -81,10 +86,9 @@ async fn write(
                     ServerStatus::Running | ServerStatus::Starting
                 )
         });
-    let message = if running {
+    Ok(if running {
         format!("Saved. Restart {name} to apply the changes")
     } else {
         "Saved".to_string()
-    };
-    Ok(Json(json!({ "message": message })))
+    })
 }

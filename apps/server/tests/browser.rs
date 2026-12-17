@@ -240,3 +240,66 @@ async fn administrator_reads_logs() {
     wait_for_text(&page, "#log-text", "Debugging").await;
     chrome.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn administrator_manages_files() {
+    let home = home("browser-files");
+    add_server(&home, "survival");
+    let root = home.join("servers/survival/server");
+    std::fs::create_dir_all(root.join("plugins/Essentials")).unwrap();
+    std::fs::write(root.join("plugins/Essentials/config.yml"), "motd: hi\n").unwrap();
+    let panel = Panel::start(&home);
+    create_admin(&panel).await;
+    let mut chrome = browser(&home).await;
+    let page = chrome.new_page(panel.url.as_str()).await.unwrap();
+    fill(&page, "#login-username", "admin").await;
+    fill(&page, "#login-password", PASSWORD).await;
+    click(&page, "#login-submit").await;
+    click(&page, "#server-survival").await;
+    assert_eq!(text(&page, "#server-name").await, "survival");
+    click(&page, "#tab-files").await;
+    wait_for_text(&page, "#entry-0 .name", "plugins").await;
+    click(&page, "#entry-0 .name").await;
+    wait_for_text(&page, "#files-path", "plugins").await;
+    click(&page, "#entry-0 .name").await;
+    wait_for_text(&page, "#files-path", "Essentials").await;
+    click(&page, "#entry-0 .name").await;
+    wait_for_text(&page, "#editor-path", "config.yml").await;
+    page.evaluate("document.getElementById('editor-text').value = 'motd: hello\\n'")
+        .await
+        .unwrap();
+    click(&page, "#editor-save").await;
+    wait_for_text(&page, "#editor-message", "Saved").await;
+    assert_eq!(
+        std::fs::read_to_string(root.join("plugins/Essentials/config.yml")).unwrap(),
+        "motd: hello\n"
+    );
+
+    page.evaluate("history.back()").await.unwrap();
+    wait_for_text(&page, "#entry-0 .name", "config.yml").await;
+    click(&page, "#entry-0-rename").await;
+    page.evaluate("document.getElementById('ask-input').value = ''")
+        .await
+        .unwrap();
+    fill(&page, "#ask-input", "settings.yml").await;
+    click(&page, "#ask-submit").await;
+    wait_for_text(&page, "#entry-0 .name", "settings.yml").await;
+    assert!(root.join("plugins/Essentials/settings.yml").exists());
+
+    let drop = "const list = document.getElementById('file-list'); const data = new DataTransfer(); data.items.add(new File(['abc'], 'settings.yml')); list.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));";
+    page.evaluate(drop).await.unwrap();
+    wait_for_text(&page, "#ask-message", "already exists. Replace it?").await;
+    click(&page, "#ask-submit").await;
+    wait_for_text(&page, "#entry-0 .size", "3 B").await;
+    assert_eq!(
+        std::fs::read_to_string(root.join("plugins/Essentials/settings.yml")).unwrap(),
+        "abc"
+    );
+
+    click(&page, "#entry-0-delete").await;
+    wait_for_text(&page, "#ask-message", "This cannot be undone").await;
+    click(&page, "#ask-submit").await;
+    wait_for_text(&page, "#file-list", "This folder is empty").await;
+    assert!(!root.join("plugins/Essentials/settings.yml").exists());
+    chrome.close().await.unwrap();
+}
