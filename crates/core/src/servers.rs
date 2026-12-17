@@ -59,6 +59,8 @@ pub enum Error {
     NotText(String),
     #[error("server {0} is already running in {1}")]
     Busy(String, String),
+    #[error("{0} is not answering on port {1}")]
+    NotAnswering(String, u16),
     #[error("stop server {0} first")]
     Running(String),
     #[error("server {0} has no backup {1}")]
@@ -266,9 +268,20 @@ pub async fn start(home: &Path, name: &str, java: &Path) -> Result<(), Error> {
             .spawn()?;
         let mut console = child.stdin.take().expect("piped stdin");
         let mut restarting = false;
+        let mut sampling = tokio::time::interval(crate::stats::RECORD);
+        let mut meter = crate::stats::Meter::default();
         let status = loop {
             tokio::select! {
                 status = child.wait() => break status?,
+                _ = sampling.tick() => {
+                    let usage = child.id().map(|pid| meter.usage(pid)).unwrap_or_default();
+                    let port = crate::stats::port(home, name)?;
+                    let players = tokio::task::spawn_blocking(move || crate::stats::ping(port))
+                        .await
+                        .ok()
+                        .flatten();
+                    crate::stats::record(home, name, usage, players.map(|players| players.online))?;
+                }
                 Some(line) = input.recv() => {
                     let restart = line.trim() == "restart";
                     restarting |= restart;

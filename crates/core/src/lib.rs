@@ -11,6 +11,7 @@ pub mod logs;
 pub mod process;
 pub mod properties;
 pub mod servers;
+pub mod stats;
 pub mod supervisor;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

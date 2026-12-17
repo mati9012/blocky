@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use blocky_core::files::{self, Transfer};
 use blocky_core::servers::{self, GameSettings, MOJANG_API, NewServer, PAPER_API, Sources};
 use blocky_core::{ServerStatus, ServerType};
-use blocky_core::{backups, logs, properties};
+use blocky_core::{backups, logs, properties, stats};
 use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
@@ -76,6 +76,19 @@ enum Command {
         name: String,
         #[command(subcommand)]
         action: Option<BackupAction>,
+    },
+    #[command(about = "List the players online on a running server")]
+    Players { name: String },
+    #[command(
+        about = "Show a server's latest CPU, memory and player sample and the free memory and disk"
+    )]
+    Stats {
+        name: String,
+        #[arg(
+            long,
+            help = "Also print the samples of the last HOURS hours, at most 7 days"
+        )]
+        hours: Option<u32>,
     },
     #[command(about = "Print a server's Minecraft log, latest.log by default")]
     Logs {
@@ -319,6 +332,54 @@ async fn run(
         }
         Command::Files { name, path, action } => files_command(home, &name, &path, action)?,
         Command::Backups { name, action } => backups_command(home, &name, action)?,
+        Command::Players { name } => {
+            let port = stats::port(home, &name)?;
+            let Some(players) = stats::ping(port) else {
+                return Err(servers::Error::NotAnswering(name, port));
+            };
+            println!("{} of {} players online", players.online, players.max);
+            for player in players.names {
+                println!("{player}");
+            }
+        }
+        Command::Stats { name, hours } => {
+            match stats::latest(home, &name)? {
+                Some(sample) => {
+                    println!("Sampled {}s ago", blocky_core::db::now() - sample.at);
+                    println!("CPU: {:.1}%", sample.cpu);
+                    println!("Memory: {} MB", sample.memory_mb);
+                    match sample.players {
+                        Some(players) => println!("Players: {players}"),
+                        None => println!("Players: not answering"),
+                    }
+                }
+                None => {
+                    println!("No samples yet; they are taken every minute while the server runs")
+                }
+            }
+            let resources = stats::resources(home);
+            println!(
+                "Free memory: {} of {} MB",
+                resources.free_memory_mb, resources.total_memory_mb
+            );
+            println!(
+                "Free disk: {} of {} MB",
+                resources.free_disk_mb, resources.total_disk_mb
+            );
+            if let Some(hours) = hours {
+                let seconds = i64::from(hours.min(7 * 24)) * 3600;
+                println!("time\tcpu\tmemory_mb\tplayers");
+                for sample in stats::history(home, &name, seconds, 120)? {
+                    let players = sample
+                        .players
+                        .map_or("-".to_string(), |count| count.to_string());
+                    println!(
+                        "{}\t{:.1}\t{}\t{players}",
+                        sample.at, sample.cpu, sample.memory_mb
+                    );
+                }
+            }
+        }
         Command::Logs {
             name, list: true, ..
         } => {

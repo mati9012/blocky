@@ -1,10 +1,12 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
 
 use crate::ServerStatus;
 use crate::process::{ServerProcess, launch};
 use crate::servers::Error;
+use crate::stats::{Meter, Players, RECORD, REFRESH, Usage, ping, port, record};
 
 pub const LOG_LINES: usize = 1000;
 
@@ -14,6 +16,8 @@ pub enum Event {
     Status(String, ServerStatus),
 }
 
+type Pinged = (String, Option<Players>);
+
 pub struct Supervisor {
     home: PathBuf,
     pub java: PathBuf,
@@ -21,10 +25,24 @@ pub struct Supervisor {
     restarting: HashSet<String>,
     logs: HashMap<String, VecDeque<String>>,
     events: Vec<Event>,
+    live: HashMap<String, Live>,
+    meter: Meter,
+    refreshed: Option<Instant>,
+    recorded: Option<Instant>,
+    pinged: Sender<Pinged>,
+    pings: Receiver<Pinged>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Live {
+    pub started: Instant,
+    pub usage: Usage,
+    pub players: Option<Players>,
 }
 
 impl Supervisor {
     pub fn new(home: &Path, java: PathBuf) -> Self {
+        let (pinged, pings) = channel();
         Self {
             home: home.to_path_buf(),
             java,
@@ -32,11 +50,21 @@ impl Supervisor {
             restarting: HashSet::new(),
             logs: HashMap::new(),
             events: Vec::new(),
+            live: HashMap::new(),
+            meter: Meter::default(),
+            refreshed: None,
+            recorded: None,
+            pinged,
+            pings,
         }
     }
 
     pub fn status(&self, name: &str) -> Option<ServerStatus> {
         self.processes.get(name).map(ServerProcess::status)
+    }
+
+    pub fn live(&self, name: &str) -> Option<&Live> {
+        self.live.get(name)
     }
 
     pub fn is_running(&self, name: &str) -> bool {
@@ -66,6 +94,8 @@ impl Supervisor {
         self.events
             .push(Event::Status(name.to_string(), process.status()));
         self.processes.insert(name.to_string(), process);
+        self.live.insert(name.to_string(), Live::new());
+        self.refreshed = None;
         Ok(())
     }
 
@@ -136,11 +166,13 @@ impl Supervisor {
             }
             if exited {
                 self.processes.remove(&name);
+                self.live.remove(&name);
                 if self.restarting.remove(&name) && status == ServerStatus::Stopped {
                     match launch(&self.home, &name, &self.java) {
                         Ok(process) => {
                             self.events
                                 .push(Event::Status(name.clone(), process.status()));
+                            self.live.insert(name.clone(), Live::new());
                             self.processes.insert(name, process);
                         }
                         Err(error) => self.note(&name, format!("! {error}")),
@@ -148,10 +180,47 @@ impl Supervisor {
                 }
             }
         }
+        while let Ok((name, players)) = self.pings.try_recv() {
+            if let Some(live) = self.live.get_mut(&name) {
+                live.players = players;
+            }
+        }
+        if self.refreshed.is_none_or(|at| at.elapsed() >= REFRESH) {
+            self.refresh();
+        }
         std::mem::take(&mut self.events)
     }
 
+    fn refresh(&mut self) {
+        self.refreshed = Some(Instant::now());
+        let due = self.recorded.is_none_or(|at| at.elapsed() >= RECORD);
+        if due {
+            self.recorded = self.refreshed;
+        }
+        for (name, process) in &self.processes {
+            let usage = self.meter.usage(process.pid());
+            let Some(live) = self.live.get_mut(name) else {
+                continue;
+            };
+            live.usage = usage;
+            if due {
+                let players = live.players.as_ref().map(|players| players.online);
+                if let Err(error) = record(&self.home, name, usage, players) {
+                    self.events
+                        .push(Event::Log(name.clone(), format!("! {error}")));
+                }
+            }
+            if let Ok(port) = port(&self.home, name) {
+                let (sender, name) = (self.pinged.clone(), name.clone());
+                std::thread::spawn(move || {
+                    let _ = sender.send((name, ping(port)));
+                });
+            }
+        }
+    }
+
     pub fn shut_down(&mut self, patience: Duration) {
+        self.live.clear();
         let stopping: Vec<_> = self
             .processes
             .drain()
@@ -159,6 +228,16 @@ impl Supervisor {
             .collect();
         for handle in stopping {
             let _ = handle.join();
+        }
+    }
+}
+
+impl Live {
+    fn new() -> Self {
+        Self {
+            started: Instant::now(),
+            usage: Usage::default(),
+            players: None,
         }
     }
 }

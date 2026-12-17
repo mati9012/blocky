@@ -64,6 +64,10 @@ impl ServerProcess {
         self.server.status
     }
 
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
     pub fn send(&mut self, command: &str) -> std::io::Result<()> {
         writeln!(self.stdin, "{command}")?;
         self.stdin.flush()

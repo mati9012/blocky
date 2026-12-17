@@ -14,7 +14,7 @@ use crate::{MinecraftServer, ServerId, ServerStatus};
 const HEARTBEAT: Duration = Duration::from_secs(5);
 const STALE_SECONDS: i64 = 15;
 
-const MIGRATIONS: [&str; 2] = [
+const MIGRATIONS: [&str; 3] = [
     "CREATE TABLE servers (
     name TEXT PRIMARY KEY,
     version TEXT NOT NULL,
@@ -38,6 +38,14 @@ CREATE TABLE sessions (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at INTEGER NOT NULL
 )",
+    "CREATE TABLE samples (
+    server TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    cpu REAL NOT NULL,
+    memory_mb INTEGER NOT NULL,
+    players INTEGER
+);
+CREATE INDEX samples_by_server ON samples (server, at)",
 ];
 
 pub fn open(home: &Path) -> Result<Connection, Error> {
