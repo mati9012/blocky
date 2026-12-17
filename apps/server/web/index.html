@@ -44,6 +44,14 @@
       <div class="grow"></div>
       <div class="footer">
         <span class="user" id="user-name"></span>
+        <div class="bell">
+          <button type="button" class="icon-button" id="bell" aria-label="Notifications" aria-expanded="false"><i data-icon="bell"></i><span class="badge" id="bell-count" hidden></span></button>
+          <div class="card menu" id="bell-menu" hidden>
+            <h2>Notifications</h2>
+            <div class="list" id="bell-list"></div>
+            <a href="#/activity" id="bell-all">See all activity</a>
+          </div>
+        </div>
         <button type="button" class="icon-button" id="theme" aria-label="Switch theme"></button>
         <a class="icon-button" id="community" href="https://github.com/mati9012/blocky" target="_blank" rel="noopener" aria-label="Community"><i data-icon="message-circle"></i></a>
         <button type="button" class="icon-button" id="logout" aria-label="Sign out"><i data-icon="log-out"></i></button>
@@ -74,6 +82,15 @@
     <h2>Servers</h2>
     <div class="list" id="server-list"></div>
   </section>
+</template>
+
+<template id="activity-view">
+  <div class="head">
+    <h1>Activity</h1>
+    <div class="grow"></div>
+    <select id="activity-server" aria-label="Server"><option value="">All servers</option></select>
+  </div>
+  <section class="card list" id="activity-list"></section>
 </template>
 
 <template id="server-view">

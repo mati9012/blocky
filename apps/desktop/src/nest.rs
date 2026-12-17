@@ -281,6 +281,7 @@ fn sidebar(view: &Blocky, page: Page, p: &Palette, dark: bool, cx: &mut Context<
                 .items_center()
                 .gap(px(6.))
                 .child(muted(concat!("v", env!("CARGO_PKG_VERSION")), p).flex_1())
+                .child(view.bell(p, cx))
                 .child(view.theme_toggle(p, dark, cx))
                 .child(
                     button("community", "Community", p)

@@ -1,3 +1,4 @@
+use crate::activity::{Kind, record};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -34,7 +35,32 @@ pub fn list(home: &Path, server: &str) -> Result<Vec<Backup>, Error> {
     Ok(backups)
 }
 
+fn noted<T>(
+    home: &Path,
+    server: &str,
+    result: Result<T, Error>,
+    done: impl FnOnce(&T) -> String,
+) -> Result<T, Error> {
+    match &result {
+        Ok(value) => record(home, server, Kind::Backup, done(value)),
+        Err(Error::Running(_) | Error::BackupNotFound(..)) => {}
+        Err(error) => record(
+            home,
+            server,
+            Kind::Failed,
+            format!("Backup failed: {error}"),
+        ),
+    }
+    result
+}
+
 pub fn create(home: &Path, server: &str) -> Result<Backup, Error> {
+    noted(home, server, archive(home, server), |backup| {
+        format!("Created backup {}", backup.name)
+    })
+}
+
+fn archive(home: &Path, server: &str) -> Result<Backup, Error> {
     let source = stopped(home, server)?;
     let folder = folder(home, server);
     std::fs::create_dir_all(&folder)?;
@@ -59,6 +85,12 @@ pub fn create(home: &Path, server: &str) -> Result<Backup, Error> {
 }
 
 pub fn restore(home: &Path, server: &str, backup: &str) -> Result<Backup, Error> {
+    noted(home, server, unpack(home, server, backup), |_| {
+        format!("Restored backup {backup}")
+    })
+}
+
+fn unpack(home: &Path, server: &str, backup: &str) -> Result<Backup, Error> {
     let target = stopped(home, server)?;
     let archive = existing(home, server, backup)?;
     let safety = create(home, server)?;
@@ -89,6 +121,12 @@ pub fn restore(home: &Path, server: &str, backup: &str) -> Result<Backup, Error>
 
 pub fn remove(home: &Path, server: &str, backup: &str) -> Result<(), Error> {
     std::fs::remove_file(existing(home, server, backup)?)?;
+    record(
+        home,
+        server,
+        Kind::Backup,
+        format!("Deleted backup {backup}"),
+    );
     Ok(())
 }
 

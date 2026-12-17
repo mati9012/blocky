@@ -5,6 +5,7 @@ mod create;
 mod dashboard;
 mod draw;
 mod files;
+mod logs;
 mod metrics;
 mod nest;
 mod players;
@@ -32,6 +33,7 @@ use gpui_kit::{
 pub enum Page {
     #[default]
     Home,
+    Activity,
     Settings,
     Create,
     Overview,
@@ -45,7 +47,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const WORKSPACE: [Page; 2] = [Page::Home, Page::Settings];
+    pub const WORKSPACE: [Page; 3] = [Page::Home, Page::Activity, Page::Settings];
     pub const SERVER: [Page; 8] = [
         Page::Overview,
         Page::Console,
@@ -64,6 +66,7 @@ impl Page {
     pub fn title(self) -> &'static str {
         match self {
             Page::Home => "Home",
+            Page::Activity => "Activity",
             Page::Settings | Page::Properties => "Settings",
             Page::Create => "Create Server",
             Page::Overview => "Overview",
@@ -79,6 +82,7 @@ impl Page {
     pub fn nav_id(self) -> &'static str {
         match self {
             Page::Home => "nav-home",
+            Page::Activity => "nav-activity",
             Page::Settings => "nav-settings",
             Page::Create => "nav-create",
             Page::Overview => "nav-overview",
@@ -95,6 +99,7 @@ impl Page {
     pub fn icon(self) -> IconName {
         match self {
             Page::Home => IconName::House,
+            Page::Activity => IconName::Activity,
             Page::Settings | Page::Properties => IconName::Settings,
             Page::Create => IconName::Plus,
             Page::Overview => IconName::LayoutDashboard,
@@ -129,12 +134,13 @@ pub struct Blocky {
     _quit: Subscription,
     pub wizard: Option<create::Wizard>,
     pub editor: Option<properties::Editor>,
-    pub viewer: Option<activity::Viewer>,
+    pub viewer: Option<logs::Viewer>,
     pub browser: Option<files::Browser>,
     pub shelf: Option<backups::Shelf>,
     pub plugins: Option<plugins::Shelf>,
     pub metrics: metrics::Metrics,
     pub roster: players::Roster,
+    pub feed: activity::Feed,
     home: PathBuf,
     sources: Sources,
     command: Entity<InputState>,
@@ -176,6 +182,7 @@ impl Blocky {
             plugins: None,
             metrics: metrics::Metrics::new(home),
             roster: players::Roster::new(window, cx),
+            feed: activity::Feed::new(home),
             home: home.to_path_buf(),
             sources,
             command,
@@ -195,6 +202,9 @@ impl Blocky {
             _ => {}
         }
         self.page = page;
+        if page == Page::Activity {
+            self.load_feed();
+        }
         cx.notify();
     }
 
@@ -277,6 +287,10 @@ impl Blocky {
             self.load_whitelist();
             cx.notify();
         } else if !events.is_empty() {
+            cx.notify();
+        }
+        if self.feed_due() {
+            self.load_feed();
             cx.notify();
         }
     }
@@ -541,6 +555,7 @@ impl Blocky {
                     .on_click(cx.listener(move |this, _, window, cx| this.go(page, window, cx)))
             }))
             .child(div().flex_1())
+            .child(self.bell(p, cx))
             .child(self.theme_toggle(p, dark, cx))
     }
 }
@@ -591,6 +606,7 @@ impl Render for Blocky {
         };
         let content = match (page, self.look) {
             (Page::Settings, _) => self.settings(&p, cx).into_any_element(),
+            (Page::Activity, _) => activity::render(self, &p, cx),
             (Page::Home, Look::Bento) => dashboard::home(self, &p, cx).into_any_element(),
             (Page::Home, Look::Nest) => nest::home(self, &p, cx).into_any_element(),
             (Page::Overview, Look::Bento) => dashboard::overview(self, &p, cx).into_any_element(),
@@ -598,7 +614,7 @@ impl Render for Blocky {
             (Page::Console, _) => console::render(self, &p, cx),
             (Page::Create, _) => create::render(self, &p, cx).into_any_element(),
             (Page::Properties, _) => properties::render(self, &p, cx),
-            (Page::Logs, _) => activity::render(self, &p, cx),
+            (Page::Logs, _) => logs::render(self, &p, cx),
             (Page::Files, _) => files::render(self, &p, cx),
             (Page::Backups, _) => backups::render(self, &p, cx),
             (Page::Players, _) => players::render(self, &p, cx),
@@ -613,8 +629,17 @@ impl Render for Blocky {
                 .child(content),
             Look::Nest => nest::shell(self, page, &p, dark, content, cx),
         };
+        let menu = self.bell_menu(
+            match self.look {
+                Look::Bento => 92.,
+                Look::Nest => 260.,
+            },
+            &p,
+            cx,
+        );
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .bg(p.bg)
@@ -622,5 +647,6 @@ impl Render for Blocky {
             .font_family(FONT)
             .child(TitleBar::new().bg(p.bg).border_color(p.bg))
             .child(body)
+            .children(menu)
     }
 }

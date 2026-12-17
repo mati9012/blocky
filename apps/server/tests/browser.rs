@@ -463,3 +463,58 @@ async fn administrator_manages_plugins() {
     wait_for_text(&page, "#plugin-list", "No plugins yet").await;
     chrome.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn administrator_sees_activity_and_crash_notifications() {
+    let home = home("browser-activity");
+    add_server(&home, "survival");
+    add_server(&home, "creative");
+    let panel = Panel::start(&home);
+    create_admin(&panel).await;
+    let mut chrome = browser(&home).await;
+    let page = chrome.new_page(panel.url.as_str()).await.unwrap();
+    fill(&page, "#login-username", "admin").await;
+    fill(&page, "#login-password", PASSWORD).await;
+    click(&page, "#login-submit").await;
+    click(&page, "#nav-activity").await;
+    wait_for_text(&page, "#activity-list", "Nothing happened yet").await;
+    click(&page, "#nav-home").await;
+    click(&page, "#server-survival").await;
+    click(&page, "#action-start").await;
+    click(&page, "#nav-console").await;
+    wait_for_text(&page, "#console-log", "Done (").await;
+    fill(&page, "#console-input", "crash").await;
+    click(&page, "#console-send").await;
+    wait_for_text(&page, "#server-status", "Crashed").await;
+    wait_for_text(&page, "#bell-count", "1").await;
+    click(&page, "#bell").await;
+    wait_for_text(&page, "#notification-0", "Crashed with exit code 3").await;
+    let unread = "document.getElementById('bell-count').hidden";
+    assert!(
+        page.evaluate(unread)
+            .await
+            .unwrap()
+            .into_value::<bool>()
+            .unwrap()
+    );
+    click(&page, "#bell-all").await;
+    wait_for_text(&page, "#event-0", "survival").await;
+    wait_for_text(&page, "#event-0", "Crashed with exit code 3").await;
+    wait_for_text(&page, "#event-1", "Started").await;
+    page.evaluate(
+        "const filter = document.getElementById('activity-server'); filter.value = 'creative'; filter.dispatchEvent(new Event('change'))",
+    )
+    .await
+    .unwrap();
+    wait_for_text(&page, "#activity-list", "Nothing happened yet").await;
+    page.reload().await.unwrap();
+    wait_for_text(&page, "#bell-list", "Crashed with exit code 3").await;
+    assert!(
+        page.evaluate(unread)
+            .await
+            .unwrap()
+            .into_value::<bool>()
+            .unwrap()
+    );
+    chrome.close().await.unwrap();
+}

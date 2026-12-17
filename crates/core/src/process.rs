@@ -5,6 +5,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::activity::{Kind, player, record};
 use crate::db::{Lease, claim};
 use crate::servers::{Error, prepare, save};
 use crate::{MinecraftServer, ServerStatus};
@@ -90,6 +91,20 @@ impl ServerProcess {
             .any(|line| line.contains("Done (") && line.contains("For help"));
         if ready && self.server.status == ServerStatus::Starting {
             self.set_status(ServerStatus::Running)?;
+            record(&self.home, &self.server.name, Kind::Started, "Started");
+        }
+        for (kind, player) in lines.iter().filter_map(|line| player(line)) {
+            let verb = if kind == Kind::Joined {
+                "joined"
+            } else {
+                "left"
+            };
+            record(
+                &self.home,
+                &self.server.name,
+                kind,
+                format!("{player} {verb}"),
+            );
         }
         Ok(lines)
     }
@@ -104,6 +119,12 @@ impl ServerProcess {
             ServerStatus::Crashed
         };
         self.set_status(status)?;
+        let (kind, message) = match (status, self.killed) {
+            (ServerStatus::Crashed, _) => (Kind::Crashed, crate::activity::crashed(exit)),
+            (_, true) => (Kind::Stopped, "Killed".to_string()),
+            _ => (Kind::Stopped, "Stopped".to_string()),
+        };
+        record(&self.home, &self.server.name, kind, message);
         Ok(Some(status))
     }
 

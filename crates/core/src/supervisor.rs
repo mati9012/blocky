@@ -134,6 +134,12 @@ impl Supervisor {
         self.stop(name)?;
         self.restarting.insert(name.to_string());
         self.note(name, format!("Restarting {name}"));
+        crate::activity::record(
+            &self.home,
+            name,
+            crate::activity::Kind::Restarting,
+            "Restarting",
+        );
         Ok(())
     }
 

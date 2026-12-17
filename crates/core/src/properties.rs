@@ -1,3 +1,4 @@
+use crate::activity::{Kind, record};
 use std::path::{Path, PathBuf};
 
 use crate::servers::{Error, load};
@@ -71,6 +72,13 @@ pub fn write(home: &Path, name: &str, changes: &[(String, String)]) -> Result<()
     let temporary = path.with_extension("properties.tmp");
     std::fs::write(&temporary, lines.join("\n") + "\n")?;
     std::fs::rename(temporary, path)?;
+    let keys: Vec<&str> = changes.iter().map(|(key, _)| key.as_str()).collect();
+    record(
+        home,
+        name,
+        Kind::Settings,
+        format!("Saved settings: {}", keys.join(", ")),
+    );
     Ok(())
 }
 

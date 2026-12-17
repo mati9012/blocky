@@ -251,6 +251,8 @@ pub async fn create(
     if !crate::db::insert(&crate::db::open(home)?, &server)? {
         return Err(Error::AlreadyExists(server.name));
     }
+    let created = format!("Created {:?} {} server", server.server_type, server.version);
+    crate::activity::record(home, &server.name, crate::activity::Kind::Created, created);
     Ok(server)
 }
 
@@ -268,6 +270,7 @@ pub async fn start(home: &Path, name: &str, java: &Path) -> Result<(), Error> {
     loop {
         server.status = ServerStatus::Running;
         save(home, &server)?;
+        crate::activity::record(home, name, crate::activity::Kind::Started, "Started");
         let mut child = tokio::process::Command::new(java)
             .arg(format!("-Xmx{}M", server.memory_mb))
             .args(["-jar", "server.jar", "nogui"])
@@ -301,6 +304,7 @@ pub async fn start(home: &Path, name: &str, java: &Path) -> Result<(), Error> {
         };
         if restarting && status.success() {
             println!("Restarting {}", server.name);
+            crate::activity::record(home, name, crate::activity::Kind::Restarting, "Restarting");
             continue;
         }
         server.status = if status.success() {
@@ -309,6 +313,12 @@ pub async fn start(home: &Path, name: &str, java: &Path) -> Result<(), Error> {
             ServerStatus::Crashed
         };
         save(home, &server)?;
+        if status.success() {
+            crate::activity::record(home, name, crate::activity::Kind::Stopped, "Stopped");
+        } else {
+            let crashed = crate::activity::crashed(status);
+            crate::activity::record(home, name, crate::activity::Kind::Crashed, crashed);
+        }
         return if status.success() {
             Ok(())
         } else {

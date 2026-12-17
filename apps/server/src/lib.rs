@@ -1,3 +1,4 @@
+mod activity;
 mod auth;
 mod backups;
 mod create;
@@ -170,6 +171,7 @@ fn router(app: Shared) -> Router {
         .merge(backups::routes())
         .merge(stats::routes())
         .merge(plugins::routes())
+        .merge(activity::routes())
         .layer(middleware::from_fn(same_origin))
         .with_state(app)
 }

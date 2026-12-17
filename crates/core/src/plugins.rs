@@ -1,3 +1,4 @@
+use crate::activity::{Kind, record};
 use std::path::{Path, PathBuf};
 
 use crate::servers::{Error, load};
@@ -76,6 +77,8 @@ pub fn set_enabled(home: &Path, server: &str, name: &str, enabled: bool) -> Resu
         return Err(Error::FileExists(name.to_string()));
     }
     std::fs::rename(from, to)?;
+    let state = if enabled { "Enabled" } else { "Disabled" };
+    record(home, server, Kind::Plugin, format!("{state} plugin {name}"));
     Ok(())
 }
 
@@ -91,6 +94,7 @@ pub fn remove(home: &Path, server: &str, name: &str) -> Result<(), Error> {
         removed = true;
     }
     if removed {
+        record(home, server, Kind::Plugin, format!("Deleted plugin {name}"));
         Ok(())
     } else {
         Err(Error::PluginNotFound(server.to_string(), name.to_string()))
@@ -117,6 +121,7 @@ pub fn add(home: &Path, server: &str, source: &Path, overwrite: bool) -> Result<
     if disabled.exists() {
         std::fs::remove_file(disabled)?;
     }
+    record(home, server, Kind::Plugin, format!("Added plugin {name}"));
     Ok(name.to_string())
 }
 

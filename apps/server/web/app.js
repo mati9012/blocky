@@ -1,6 +1,9 @@
 const root = document.getElementById("root");
 
 const ICONS = {
+  "activity": '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+  "bell": '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
+  "triangle-alert": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
   "house": '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   "settings": '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>',
   "plus": '<path d="M5 12h14"/><path d="M12 5v14"/>',
@@ -152,7 +155,10 @@ function renderNav(server, view, count) {
   const nav = document.getElementById("nav");
   if (!server) {
     const badge = count ? [element("span", { className: "count", id: "servers-count", textContent: count })] : [];
-    nav.replaceChildren(link("nav-home", "#/servers", "Home", "house", view === "home", badge));
+    nav.replaceChildren(
+      link("nav-home", "#/servers", "Home", "house", view === "home", badge),
+      link("nav-activity", "#/activity", "Activity", "activity", view === "activity"),
+    );
     return;
   }
   const dot = element("span", { className: "dot", id: "sidebar-dot" });
@@ -167,6 +173,50 @@ function renderNav(server, view, count) {
       link(`nav-${page}`, page === "overview" ? `#/servers/${server.name}` : `#/servers/${server.name}/${page}`, label, glyph,
         page === view || (page === "files" && view === "edit"))),
   );
+}
+
+function event(entry, index, prefix) {
+  const node = element("div", { className: entry.important ? "event important" : "event", id: `${prefix}-${index}` }, [
+    icon(entry.important ? "triangle-alert" : "activity"),
+    element("span", { className: "text" }, [element("span", { className: "server", textContent: entry.server }), entry.message]),
+    element("time", { textContent: new Date(entry.at * 1000).toLocaleString() }),
+  ]);
+  node.dataset.kind = entry.kind;
+  return node;
+}
+
+async function showActivity() {
+  content("activity-view");
+  renderNav(null, "activity");
+  const list = document.getElementById("activity-list");
+  const filter = document.getElementById("activity-server");
+  const servers = await api("/servers");
+  filter.append(...servers.map((server) => element("option", { value: server.name, textContent: server.name })));
+  const load = async () => {
+    const entries = await api(`/activity?server=${encodeURIComponent(filter.value)}`);
+    list.replaceChildren(...(entries.length ? entries.map((entry, index) => event(entry, index, "event"))
+      : [element("p", { className: "empty", textContent: "Nothing happened yet" })]));
+  };
+  filter.addEventListener("change", load);
+  await load();
+}
+
+let bellTimer = null;
+const seenKey = () => `seen-${document.getElementById("user-name")?.textContent}`;
+
+async function updateBell() {
+  const bell = document.getElementById("bell");
+  if (!bell) return;
+  const entries = await api("/activity?important=true&limit=10").catch(() => null);
+  if (!entries || !bell.isConnected) return;
+  const seen = Number(localStorage.getItem(seenKey()) ?? 0);
+  const unread = entries.filter((entry) => entry.id > seen).length;
+  const count = document.getElementById("bell-count");
+  count.hidden = unread === 0;
+  count.textContent = unread;
+  document.getElementById("bell-list").replaceChildren(...(entries.length ? entries.map((entry, index) => event(entry, index, "notification"))
+    : [element("p", { className: "empty", textContent: "No crashes or errors" })]));
+  bell.dataset.latest = entries[0]?.id ?? 0;
 }
 
 function powerFor(status) {
@@ -871,6 +921,7 @@ async function route() {
   const path = new URLSearchParams(query).get("path") ?? "";
   try {
     if (page === "create") showCreate();
+    else if (page === "activity") await showActivity();
     else if (page === "servers" && name) await showServer(decodeURIComponent(name), view, path);
     else await showServers();
   } catch (error) {
@@ -890,6 +941,23 @@ function showApp(user) {
     applyTheme();
     paintTheme();
   });
+  const bell = document.getElementById("bell");
+  const menu = document.getElementById("bell-menu");
+  const close = () => {
+    menu.hidden = true;
+    bell.setAttribute("aria-expanded", "false");
+  };
+  bell.addEventListener("click", () => {
+    if (!menu.hidden) return close();
+    menu.hidden = false;
+    bell.setAttribute("aria-expanded", "true");
+    localStorage.setItem(seenKey(), Math.max(Number(localStorage.getItem(seenKey()) ?? 0), Number(bell.dataset.latest ?? 0)));
+    document.getElementById("bell-count").hidden = true;
+  });
+  document.getElementById("bell-all").addEventListener("click", close);
+  updateBell();
+  clearInterval(bellTimer);
+  bellTimer = setInterval(updateBell, 5000);
   document.getElementById("logout").addEventListener("click", async () => {
     await api("/logout", {});
     await boot();
