@@ -83,7 +83,7 @@ pub fn resources(home: &Path) -> Resources {
         system.refresh_memory();
         (system.available_memory(), system.total_memory())
     });
-    let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
+    let home = std::path::absolute(home).unwrap_or_else(|_| home.to_path_buf());
     let disks = Disks::new_with_refreshed_list().ok();
     let disk = disks
         .iter()
