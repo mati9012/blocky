@@ -156,9 +156,9 @@ fn wizard_creates_server_with_chosen_settings(cx: &mut TestAppContext) {
             "create-submit",
         ],
     );
-    assert_eq!(cx.read(|cx| view.read(cx).page), Page::Dashboard);
+    assert_eq!(cx.read(|cx| view.read(cx).page), Page::Overview);
     assert!(cx.read(|cx| view.read(cx).wizard.is_none()));
-    assert_eq!(label(cx, window, "nest-server-0").as_deref(), Some("smp"));
+    assert_eq!(label(cx, window, "hero-name").as_deref(), Some("smp"));
     let server = home.join("servers/smp");
     assert_eq!(
         std::fs::read(server.join("server/server.jar")).unwrap(),
@@ -197,7 +197,7 @@ fn wizard_explains_what_blocks_creation(cx: &mut TestAppContext) {
 fn wizard_loads_versions_for_chosen_software(cx: &mut TestAppContext) {
     let home = home("software");
     let (window, view) = open(cx, Look::Nest, &home);
-    click(cx, window, &["qa-create", "type-vanilla"]);
+    click(cx, window, &["create-server", "type-vanilla"]);
     assert_eq!(version(cx, &view).as_deref(), Some("1.20.1"));
     assert!(
         label(cx, window, "create-java")

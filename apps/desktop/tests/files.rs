@@ -43,6 +43,7 @@ fn open(cx: &mut TestAppContext, home: &Path) -> WindowHandle<Root> {
         });
         Root::new(blocky, window, cx)
     });
+    click(cx, window, "nest-server-0");
     click(cx, window, "nav-files");
     window
 }

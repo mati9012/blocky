@@ -85,7 +85,7 @@ fn message(cx: &mut TestAppContext, window: WindowHandle<Root>) -> String {
 fn manage_edits_and_saves_server_properties(cx: &mut TestAppContext) {
     let home = home("save");
     let (window, view) = open(cx, &home);
-    click(cx, window, &["hero-manage"]);
+    click(cx, window, &["nest-server-0", "hero-manage"]);
     assert_eq!(cx.read(|cx| view.read(cx).page), Page::Properties);
     assert_eq!(
         cx.read(|cx| view.read(cx).editor.as_ref().unwrap().settings.difficulty),
@@ -110,7 +110,7 @@ fn manage_edits_and_saves_server_properties(cx: &mut TestAppContext) {
 fn invalid_value_is_reported_and_file_is_kept(cx: &mut TestAppContext) {
     let home = home("invalid");
     let (window, _) = open(cx, &home);
-    click(cx, window, &["hero-manage"]);
+    click(cx, window, &["nest-server-0", "hero-manage"]);
     type_into(cx, window, "prop-server-port", "x");
     click(cx, window, &["properties-save"]);
     assert_eq!(
@@ -133,7 +133,11 @@ fn saving_while_running_asks_for_restart(cx: &mut TestAppContext) {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    click(cx, window, &["hero-manage", "properties-save"]);
+    click(
+        cx,
+        window,
+        &["nest-server-0", "hero-manage", "properties-save"],
+    );
     assert_eq!(
         message(cx, window),
         "Saved. Restart survival to apply the changes"

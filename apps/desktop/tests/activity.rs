@@ -63,11 +63,11 @@ fn label(cx: &mut TestAppContext, window: WindowHandle<Root>, id: &'static str) 
 }
 
 #[gpui_kit::test]
-fn activity_shows_selected_server_logs_newest_first(cx: &mut TestAppContext) {
+fn logs_show_the_open_server_logs_newest_first(cx: &mut TestAppContext) {
     let home = home("logs");
     let window = open(cx, &home);
     click(cx, window, "nest-server-1");
-    click(cx, window, "nav-activity");
+    click(cx, window, "nav-logs");
     assert_eq!(label(cx, window, "log-file-0"), "latest.log");
     assert_eq!(label(cx, window, "log-file-1"), "2026-12-15-1.log.gz");
     assert_eq!(label(cx, window, "log-line-0"), "[12:00:00] Starting");
@@ -77,11 +77,11 @@ fn activity_shows_selected_server_logs_newest_first(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn activity_explains_missing_logs(cx: &mut TestAppContext) {
+fn logs_explain_missing_logs(cx: &mut TestAppContext) {
     let home = home("empty");
     let window = open(cx, &home);
     click(cx, window, "nest-server-0");
-    click(cx, window, "nav-activity");
+    click(cx, window, "nav-logs");
     assert_eq!(
         label(cx, window, "log-empty"),
         "No logs yet. Start the server to create latest.log"

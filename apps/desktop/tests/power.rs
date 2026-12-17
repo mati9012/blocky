@@ -60,6 +60,8 @@ fn click(cx: &mut TestAppContext, window: WindowHandle<Root>, id: &'static str) 
 fn send(cx: &mut TestAppContext, window: WindowHandle<Root>, command: &str) {
     cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
+        window.click("nav-console", cx);
+        window.render_frame(cx);
         window.click("console-input", cx);
         window.input(command, cx);
         window.click("console-send", cx);
@@ -76,11 +78,19 @@ fn label(cx: &mut TestAppContext, window: WindowHandle<Root>, id: &'static str) 
 }
 
 fn status(cx: &mut TestAppContext, view: &Entity<Blocky>) -> ServerStatus {
-    cx.read(|cx| view.read(cx).selected_server().unwrap().status)
+    cx.read(|cx| view.read(cx).servers[0].status)
 }
 
 fn log_has(cx: &mut TestAppContext, view: &Entity<Blocky>, text: &str) -> bool {
-    cx.read(|cx| view.read(cx).log().any(|line| line.contains(text)))
+    cx.read(|cx| {
+        let blocky = view.read(cx);
+        blocky.servers.iter().any(|server| {
+            blocky
+                .supervisor
+                .log(&server.name)
+                .any(|line| line.contains(text))
+        })
+    })
 }
 
 fn wait_until(cx: &mut TestAppContext, mut done: impl FnMut(&mut TestAppContext) -> bool) {
@@ -113,15 +123,18 @@ fn starts_server_runs_console_commands_and_stops(cx: &mut TestAppContext) {
     wait_until(cx, |cx| status(cx, &view) == ServerStatus::Running);
     assert!(log_has(cx, &view, "args: -Xmx2048M -jar server.jar nogui"));
     assert_eq!(label(cx, window, "start-0"), "Stop");
-    assert_eq!(label(cx, window, "hero-power"), "Stop");
     assert_eq!(label(cx, window, "status-0"), "Online");
     assert_eq!(disk_status(&home, "survival"), "running");
+    click(cx, window, "nest-server-0");
+    assert_eq!(label(cx, window, "hero-power"), "Stop");
     send(cx, window, "say hi");
     wait_until(cx, |cx| log_has(cx, &view, "command: say hi"));
     assert!(log_has(cx, &view, "> say hi"));
+    click(cx, window, "nav-overview");
     click(cx, window, "hero-power");
     wait_until(cx, |cx| status(cx, &view) == ServerStatus::Stopped);
     assert!(log_has(cx, &view, "Stopping the server"));
+    click(cx, window, "nav-back");
     assert_eq!(label(cx, window, "start-0"), "Start");
     assert_eq!(disk_status(&home, "survival"), "stopped");
 }
@@ -132,7 +145,9 @@ fn frozen_server_can_be_killed(cx: &mut TestAppContext) {
     let (window, view) = open(cx, &home);
     click(cx, window, "start-0");
     wait_until(cx, |cx| status(cx, &view) == ServerStatus::Running);
+    click(cx, window, "nest-server-0");
     send(cx, window, "freeze");
+    click(cx, window, "nav-back");
     click(cx, window, "start-0");
     wait_until(cx, |cx| log_has(cx, &view, "Stopping the server"));
     assert_eq!(status(cx, &view), ServerStatus::Stopping);
@@ -148,8 +163,10 @@ fn crash_is_shown_as_crashed(cx: &mut TestAppContext) {
     let (window, view) = open(cx, &home);
     click(cx, window, "start-0");
     wait_until(cx, |cx| status(cx, &view) == ServerStatus::Running);
+    click(cx, window, "nest-server-0");
     send(cx, window, "crash");
     wait_until(cx, |cx| status(cx, &view) == ServerStatus::Crashed);
+    click(cx, window, "nav-back");
     assert_eq!(label(cx, window, "status-0"), "Crashed");
     assert_eq!(disk_status(&home, "survival"), "crashed");
 }
@@ -171,16 +188,24 @@ fn missing_java_is_reported_in_console(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn clicking_a_server_selects_it_for_hero_and_console(cx: &mut TestAppContext) {
+fn each_server_page_shows_only_its_own_console(cx: &mut TestAppContext) {
     let home = home("select", &["alpha", "beta"]);
     let (window, view) = open(cx, &home);
+    click(cx, window, "start-1");
+    wait_until(cx, |cx| {
+        cx.read(|cx| view.read(cx).servers[1].status) == ServerStatus::Running
+    });
+    let opened_log_has = |cx: &mut TestAppContext, text: &str| {
+        cx.read(|cx| view.read(cx).log().any(|line| line.contains(text)))
+    };
+    click(cx, window, "nest-server-0");
     assert_eq!(label(cx, window, "hero-name"), "alpha");
+    assert!(!opened_log_has(cx, "Done ("));
+    click(cx, window, "nav-back");
     click(cx, window, "nest-server-1");
     assert_eq!(label(cx, window, "hero-name"), "beta");
-    click(cx, window, "start-1");
-    wait_until(cx, |cx| status(cx, &view) == ServerStatus::Running);
-    click(cx, window, "nest-server-0");
-    assert!(!log_has(cx, &view, "Done ("));
+    assert!(opened_log_has(cx, "Done ("));
+    click(cx, window, "nav-back");
     assert_eq!(label(cx, window, "status-1"), "Online");
     click(cx, window, "start-1");
     wait_until(cx, |cx| {
@@ -208,8 +233,10 @@ fn shown(cx: &mut TestAppContext, window: WindowHandle<Root>, id: &'static str) 
 
 fn log_count(cx: &mut TestAppContext, view: &Entity<Blocky>, text: &str) -> usize {
     cx.read(|cx| {
-        view.read(cx)
-            .log()
+        let blocky = view.read(cx);
+        blocky
+            .supervisor
+            .log(&blocky.servers[0].name)
             .filter(|line| line.contains(text))
             .count()
     })
@@ -219,8 +246,9 @@ fn log_count(cx: &mut TestAppContext, view: &Entity<Blocky>, text: &str) -> usiz
 fn restart_stops_and_starts_server_again(cx: &mut TestAppContext) {
     let home = home("restart", &["survival"]);
     let (window, view) = open(cx, &home);
+    click(cx, window, "nest-server-0");
     assert!(!shown(cx, window, "hero-restart"));
-    click(cx, window, "start-0");
+    click(cx, window, "hero-power");
     wait_until(cx, |cx| status(cx, &view) == ServerStatus::Running);
     click(cx, window, "hero-restart");
     assert!(log_has(cx, &view, "Restarting survival"));

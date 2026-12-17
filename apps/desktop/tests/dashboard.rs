@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use blocky_core::servers::Sources;
-use blocky_desktop::{ADDRESS, Blocky, Look, Page, Range, Tab};
+use blocky_desktop::{Blocky, Look, Page};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, Entity, TestAppContext, WindowHandle, base::Root, px, size};
@@ -36,10 +36,6 @@ fn offline() -> Sources {
     }
 }
 
-fn open(cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<Blocky>) {
-    open_look(cx, Look::Bento)
-}
-
 fn open_look(cx: &mut TestAppContext, look: Look) -> (WindowHandle<Root>, Entity<Blocky>) {
     let home = home(
         &format!("sample-{}", NEXT.fetch_add(1, Ordering::Relaxed)),
@@ -67,28 +63,131 @@ fn open_home(
     (window, view.expect("window built the view"))
 }
 
-const TILES: [&str; 10] = [
-    "players", "cpu", "uptime", "memory", "tps", "servers", "disk", "backups", "activity",
-    "connect",
-];
+fn row(look: Look, index: usize) -> String {
+    match look {
+        Look::Nest => format!("nest-server-{index}"),
+        Look::Bento => format!("server-{index}"),
+    }
+}
 
-#[gpui_kit::test]
-fn dashboard_shows_every_tile(cx: &mut TestAppContext) {
-    let (window, _) = open(cx);
+fn enter(
+    cx: &mut TestAppContext,
+    look: Look,
+    index: usize,
+) -> (WindowHandle<Root>, Entity<Blocky>) {
+    let (window, view) = open_look(cx, look);
     cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
-        for tile in TILES {
-            let found = window.find(tile);
-            assert!(found.visible(), "{tile} is hidden");
-            assert!(found.bounds().size.height > px(0.), "{tile} has no height");
+        window.click(row(look, index), cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    (window, view)
+}
+
+const LOOKS: [Look; 2] = [Look::Nest, Look::Bento];
+
+#[gpui_kit::test]
+fn home_summarizes_and_lists_every_server(cx: &mut TestAppContext) {
+    let home = home(
+        "home-list",
+        &[
+            ("alpha", "paper", "running"),
+            ("beta", "paper", "stopped"),
+            ("delta", "vanilla", "crashed"),
+            ("gamma", "fabric", "stopped"),
+        ],
+    );
+    for look in LOOKS {
+        let (window, view) = open_home(cx, look, &home);
+        cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).page, Page::Home);
+            assert_eq!(window.find("summary-servers-value").label(), Some("4"));
+            assert_eq!(window.find("summary-online-value").label(), Some("0"));
+            assert_eq!(window.find("summary-memory-value").label(), Some("0.0 GB"));
+            for (i, (name, status)) in [
+                ("alpha", "Offline"),
+                ("beta", "Offline"),
+                ("delta", "Crashed"),
+                ("gamma", "Offline"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                assert_eq!(window.find(row(look, i)).label(), Some(name));
+                assert_eq!(window.find(format!("status-{i}")).label(), Some(status));
+            }
+            assert!(window.try_find("nav-overview").is_none());
+            assert!(window.try_find("create-server-empty").is_none());
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn entering_a_server_shows_its_pages_and_back_leads_home(cx: &mut TestAppContext) {
+    for look in LOOKS {
+        let (window, view) = enter(cx, look, 1);
+        cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).page, Page::Overview);
+            assert_eq!(view.read(cx).selected_server().unwrap().name, "modded");
+            assert_eq!(window.find("hero-status").label(), Some("Offline"));
+            assert!(window.try_find("nav-home").is_none());
+            for page in Page::SERVER {
+                window.click(page.nav_id(), cx);
+                window.render_frame(cx);
+                assert_eq!(view.read(cx).page, page, "{look:?}");
+            }
+            window.click("nav-back", cx);
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).page, Page::Home);
+            assert!(window.try_find("nav-overview").is_none());
+            assert!(window.find("nav-home").visible());
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn nest_overview_shows_the_chosen_server(cx: &mut TestAppContext) {
+    let (window, _) = enter(cx, Look::Nest, 2);
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("hero-name").label(), Some("survival"));
+        assert_eq!(window.find("sidebar-server").label(), Some("survival"));
+        for section in ["hero", "connect", "details", "hero-power", "hero-console"] {
+            assert!(window.find(section).visible(), "{section} is hidden");
         }
+        window.click("hero-console", cx);
+        window.render_frame(cx);
+        assert!(window.find("console-page").visible());
     })
     .unwrap();
 }
 
 #[gpui_kit::test]
+fn copy_puts_server_address_on_clipboard(cx: &mut TestAppContext) {
+    for look in LOOKS {
+        let (window, view) = enter(cx, look, 0);
+        let shown = cx
+            .update_window(window.into(), |_, window, cx| {
+                window.render_frame(cx);
+                window.click("copy-address", cx);
+                assert!(view.read(cx).copied);
+                window.find("server-address").label().unwrap().to_string()
+            })
+            .unwrap();
+        assert!(shown.ends_with(":25565"), "{shown}");
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some(shown.as_str()));
+    }
+}
+
+#[gpui_kit::test]
 fn theme_toggle_switches_between_dark_and_light(cx: &mut TestAppContext) {
-    let (window, _) = open(cx);
+    let (window, _) = open_look(cx, Look::Bento);
     cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
         assert!(cx.theme().is_dark());
@@ -109,81 +208,8 @@ fn theme_toggle_switches_between_dark_and_light(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn rail_navigates_away_from_dashboard_and_back(cx: &mut TestAppContext) {
-    let (window, view) = open(cx);
-    cx.update_window(window.into(), |_, window, cx| {
-        window.render_frame(cx);
-        for page in Page::ALL {
-            window.click(page.nav_id(), cx);
-            assert_eq!(view.read(cx).page, page);
-            assert_eq!(window.try_find("cpu").is_some(), page == Page::Dashboard);
-        }
-        window.click(Page::Dashboard.nav_id(), cx);
-        assert!(window.find("cpu").visible());
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn players_chart_switches_range(cx: &mut TestAppContext) {
-    let (window, view) = open(cx);
-    cx.update_window(window.into(), |_, window, cx| {
-        window.render_frame(cx);
-        assert_eq!(view.read(cx).range, Range::Day);
-        window.click("range-7d", cx);
-        assert_eq!(view.read(cx).range, Range::Week);
-        window.click("range-24h", cx);
-        assert_eq!(view.read(cx).range, Range::Day);
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn copy_puts_server_address_on_clipboard(cx: &mut TestAppContext) {
-    let (window, view) = open(cx);
-    cx.update_window(window.into(), |_, window, cx| {
-        window.render_frame(cx);
-        window.click("copy-address", cx);
-        assert!(view.read(cx).copied);
-    })
-    .unwrap();
-    let copied = cx.read_from_clipboard().and_then(|item| item.text());
-    assert_eq!(copied.as_deref(), Some(ADDRESS));
-}
-
-#[gpui_kit::test]
-fn last_rows_fit_inside_their_tiles(cx: &mut TestAppContext) {
-    let (window, _) = open(cx);
-    cx.update_window(window.into(), |_, window, cx| {
-        window.render_frame(cx);
-        for (tile, row) in [
-            ("servers", "server-2"),
-            ("disk", "disk-3"),
-            ("activity", "activity-2"),
-        ] {
-            let tile_bottom = window.find(tile).bounds().bottom();
-            let row_bottom = window.find(row).bounds().bottom();
-            assert!(row_bottom <= tile_bottom, "{row} sticks out of {tile}");
-        }
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn players_chart_marks_peak_of_selected_range(cx: &mut TestAppContext) {
-    let (window, _) = open(cx);
-    cx.update_window(window.into(), |_, window, cx| {
-        window.render_frame(cx);
-        assert_eq!(window.find("peak").label(), Some("Peak 12"));
-        window.click("range-7d", cx);
-        assert_eq!(window.find("peak").label(), Some("Peak 38"));
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
 fn window_draws_its_own_title_bar(cx: &mut TestAppContext) {
-    let (window, _) = open(cx);
+    let (window, _) = open_look(cx, Look::Bento);
     cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
         assert!(window.find("title-bar").visible());
@@ -191,63 +217,11 @@ fn window_draws_its_own_title_bar(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-const NEST_SECTIONS: [&str; 14] = [
-    "hero",
-    "stat-uptime",
-    "stat-memory",
-    "stat-cpu",
-    "stat-players",
-    "nest-servers",
-    "console",
-    "quick-actions",
-    "performance",
-    "nest-activity",
-    "pro",
-    "search",
-    "notifications",
-    "account",
-];
-
 #[gpui_kit::test]
-fn nest_dashboard_shows_every_section(cx: &mut TestAppContext) {
-    let (window, _) = open_look(cx, Look::Nest);
+fn console_command_is_sent_to_the_chosen_server(cx: &mut TestAppContext) {
+    let (window, view) = enter(cx, Look::Nest, 0);
     cx.update_window(window.into(), |_, window, cx| {
-        window.render_frame(cx);
-        for section in NEST_SECTIONS {
-            let found = window.find(section);
-            assert!(found.visible(), "{section} is hidden");
-            assert!(
-                found.bounds().size.height > px(0.),
-                "{section} has no height"
-            );
-        }
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn console_tabs_switch_panel_content(cx: &mut TestAppContext) {
-    let (window, view) = open_look(cx, Look::Nest);
-    cx.update_window(window.into(), |_, window, cx| {
-        window.render_frame(cx);
-        assert!(window.find("console-log").visible());
-        for tab in Tab::ALL.into_iter().skip(1) {
-            window.click(tab.tab_id(), cx);
-            assert_eq!(view.read(cx).tab, tab);
-            assert!(window.try_find("console-log").is_none());
-            assert!(window.find("tab-rows").visible());
-        }
-        window.click("hero-console", cx);
-        assert_eq!(view.read(cx).tab, Tab::Console);
-        assert!(window.find("console-log").visible());
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn console_command_is_appended_to_log(cx: &mut TestAppContext) {
-    let (window, view) = open_look(cx, Look::Nest);
-    cx.update_window(window.into(), |_, window, cx| {
+        window.click(Page::Console.nav_id(), cx);
         window.render_frame(cx);
         window.click("console-input", cx);
         window.input("say hi", cx);
@@ -273,38 +247,16 @@ fn settings_switch_between_looks(cx: &mut TestAppContext) {
         window.click(Page::Settings.nav_id(), cx);
         window.click("look-bento", cx);
         assert_eq!(view.read(cx).look, Look::Bento);
-        window.click(Page::Dashboard.nav_id(), cx);
-        assert!(window.find("players").visible());
-        assert!(window.try_find("hero").is_none());
+        window.click(Page::Home.nav_id(), cx);
+        window.render_frame(cx);
+        assert!(window.find("server-0").visible());
+        assert!(window.try_find("nest-server-0").is_none());
         window.click(Page::Settings.nav_id(), cx);
         window.click("look-nest", cx);
         assert_eq!(view.read(cx).look, Look::Nest);
-        window.click(Page::Dashboard.nav_id(), cx);
-        assert!(window.find("hero").visible());
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn nest_lists_servers_from_home(cx: &mut TestAppContext) {
-    let (window, _) = open_look(cx, Look::Nest);
-    cx.update_window(window.into(), |_, window, cx| {
+        window.click(Page::Home.nav_id(), cx);
         window.render_frame(cx);
-        for (i, (name, status)) in [
-            ("creative", "Offline"),
-            ("modded", "Offline"),
-            ("survival", "Offline"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            assert_eq!(window.find(format!("nest-server-{i}")).label(), Some(name));
-            assert_eq!(window.find(format!("status-{i}")).label(), Some(status));
-        }
-        assert_eq!(window.find("hero-name").label(), Some("creative"));
-        assert_eq!(window.find("hero-status").label(), Some("Offline"));
-        assert!(window.try_find("create-server-empty").is_none());
-        assert_eq!(window.find("servers-count").label(), Some("3"));
+        assert!(window.find("nest-server-0").visible());
     })
     .unwrap();
 }
@@ -312,45 +264,15 @@ fn nest_lists_servers_from_home(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn empty_home_invites_to_create_a_server(cx: &mut TestAppContext) {
     let home = home("empty", &[]);
-    let (window, _) = open_home(cx, Look::Nest, &home);
-    cx.update_window(window.into(), |_, window, cx| {
-        window.render_frame(cx);
-        assert!(window.find("create-server-empty").visible());
-        assert!(window.try_find("nest-server-0").is_none());
-        assert_eq!(window.find("hero-name").label(), Some("Welcome to Blocky"));
-        assert!(window.try_find("hero-status").is_none());
-        assert!(window.try_find("servers-count").is_none());
-    })
-    .unwrap();
-    let (window, _) = open_home(cx, Look::Bento, &home);
-    cx.update_window(window.into(), |_, window, cx| {
-        window.render_frame(cx);
-        assert!(window.find("servers").visible());
-        assert!(window.try_find("server-0").is_none());
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn servers_page_lists_every_server(cx: &mut TestAppContext) {
-    let home = home(
-        "servers-page",
-        &[
-            ("alpha", "paper", "running"),
-            ("beta", "paper", "stopped"),
-            ("delta", "vanilla", "crashed"),
-            ("gamma", "fabric", "stopped"),
-        ],
-    );
-    for look in [Look::Nest, Look::Bento] {
-        let (window, _) = open_home(cx, look, &home);
+    for look in LOOKS {
+        let (window, view) = open_home(cx, look, &home);
         cx.update_window(window.into(), |_, window, cx| {
             window.render_frame(cx);
-            window.click(Page::Servers.nav_id(), cx);
-            window.render_frame(cx);
-            assert!(window.find("servers-page").visible());
-            assert_eq!(window.find("nest-server-3").label(), Some("gamma"));
-            assert_eq!(window.find("status-2").label(), Some("Crashed"));
+            assert_eq!(window.find("summary-servers-value").label(), Some("0"));
+            assert!(window.try_find(row(look, 0)).is_none());
+            assert!(window.try_find("servers-count").is_none());
+            window.click("create-server-empty", cx);
+            assert_eq!(view.read(cx).page, Page::Create);
         })
         .unwrap();
     }

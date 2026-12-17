@@ -167,10 +167,11 @@ impl Blocky {
             let result = task.await;
             this.update(cx, |this, cx| {
                 match result {
-                    Ok(_) => {
+                    Ok(server) => {
                         this.servers = servers::list(&this.home).unwrap_or_default();
                         this.wizard = None;
-                        this.page = Page::Dashboard;
+                        this.selected = Some(server.name);
+                        this.page = Page::Overview;
                     }
                     Err(error) => {
                         if let Some(wizard) = this.wizard.as_mut() {

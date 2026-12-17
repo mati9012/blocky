@@ -1,4 +1,5 @@
 mod activity;
+mod console;
 mod create;
 mod dashboard;
 mod draw;
@@ -23,91 +24,69 @@ use gpui_kit::{
     Subscription, Task, TestSupportExt, Window, div, prelude::*, px, rgb,
 };
 
-pub use dashboard::ADDRESS;
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Page {
     #[default]
-    Dashboard,
-    Servers,
-    Backups,
-    Plugins,
-    Mods,
-    Files,
-    Activity,
+    Home,
     Settings,
-    Network,
     Create,
+    Overview,
+    Console,
+    Files,
+    Logs,
     Properties,
 }
 
 impl Page {
-    pub const ALL: [Page; 9] = [
-        Page::Dashboard,
-        Page::Servers,
-        Page::Backups,
-        Page::Plugins,
-        Page::Mods,
+    pub const WORKSPACE: [Page; 2] = [Page::Home, Page::Settings];
+    pub const SERVER: [Page; 5] = [
+        Page::Overview,
+        Page::Console,
         Page::Files,
-        Page::Activity,
-        Page::Settings,
-        Page::Network,
+        Page::Logs,
+        Page::Properties,
     ];
+
+    pub fn in_server(self) -> bool {
+        Page::SERVER.contains(&self)
+    }
 
     pub fn title(self) -> &'static str {
         match self {
-            Page::Dashboard => "Dashboard",
-            Page::Servers => "Servers",
-            Page::Backups => "Backups",
-            Page::Plugins => "Plugins",
-            Page::Mods => "Mods",
-            Page::Files => "Files",
-            Page::Activity => "Activity",
-            Page::Settings => "Settings",
-            Page::Network => "Network",
+            Page::Home => "Home",
+            Page::Settings | Page::Properties => "Settings",
             Page::Create => "Create Server",
-            Page::Properties => "Server Settings",
+            Page::Overview => "Overview",
+            Page::Console => "Console",
+            Page::Files => "Files",
+            Page::Logs => "Logs",
         }
     }
 
     pub fn nav_id(self) -> &'static str {
         match self {
-            Page::Dashboard => "nav-dashboard",
-            Page::Servers => "nav-servers",
-            Page::Backups => "nav-backups",
-            Page::Plugins => "nav-plugins",
-            Page::Mods => "nav-mods",
-            Page::Files => "nav-files",
-            Page::Activity => "nav-activity",
+            Page::Home => "nav-home",
             Page::Settings => "nav-settings",
-            Page::Network => "nav-network",
             Page::Create => "nav-create",
+            Page::Overview => "nav-overview",
+            Page::Console => "nav-console",
+            Page::Files => "nav-files",
+            Page::Logs => "nav-logs",
             Page::Properties => "nav-properties",
         }
     }
 
     pub fn icon(self) -> IconName {
         match self {
-            Page::Dashboard => IconName::House,
-            Page::Servers => IconName::Server,
-            Page::Backups => IconName::DatabaseBackup,
-            Page::Plugins => IconName::Puzzle,
-            Page::Mods => IconName::Box,
-            Page::Files => IconName::Folder,
-            Page::Activity => IconName::Activity,
-            Page::Settings => IconName::Settings,
-            Page::Network => IconName::Globe,
+            Page::Home => IconName::House,
+            Page::Settings | Page::Properties => IconName::Settings,
             Page::Create => IconName::Plus,
-            Page::Properties => IconName::Settings,
+            Page::Overview => IconName::LayoutDashboard,
+            Page::Console => IconName::SquareTerminal,
+            Page::Files => IconName::Folder,
+            Page::Logs => IconName::ScrollText,
         }
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Range {
-    #[default]
-    Day,
-    Week,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -117,55 +96,13 @@ pub enum Look {
     Nest,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Tab {
-    #[default]
-    Console,
-    Files,
-    Plugins,
-    Settings,
-    Backups,
-}
-
-impl Tab {
-    pub const ALL: [Tab; 5] = [
-        Tab::Console,
-        Tab::Files,
-        Tab::Plugins,
-        Tab::Settings,
-        Tab::Backups,
-    ];
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Tab::Console => "Console",
-            Tab::Files => "Files",
-            Tab::Plugins => "Plugins",
-            Tab::Settings => "Settings",
-            Tab::Backups => "Backups",
-        }
-    }
-
-    pub fn tab_id(self) -> &'static str {
-        match self {
-            Tab::Console => "tab-console",
-            Tab::Files => "tab-files",
-            Tab::Plugins => "tab-plugins",
-            Tab::Settings => "tab-settings",
-            Tab::Backups => "tab-backups",
-        }
-    }
-}
-
 const POLL: Duration = Duration::from_millis(100);
 const QUIT_PATIENCE: Duration = Duration::from_secs(30);
 
 pub struct Blocky {
     pub page: Page,
-    pub range: Range,
     pub copied: bool,
     pub look: Look,
-    pub tab: Tab,
     pub servers: Vec<MinecraftServer>,
     pub selected: Option<String>,
     pub supervisor: Supervisor,
@@ -191,10 +128,8 @@ impl Blocky {
         });
         Self {
             page: Page::default(),
-            range: Range::default(),
             copied: false,
             look: Look::default(),
-            tab: Tab::default(),
             selected: None,
             supervisor: Supervisor::new(home, blocky_core::java::find(None)),
             _poll: cx.spawn(async move |this, cx| {
@@ -221,13 +156,22 @@ impl Blocky {
         }
     }
 
-    pub fn go(&mut self, page: Page, cx: &mut Context<Self>) {
+    pub fn go(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         match page {
-            Page::Activity => self.open_logs(None),
+            Page::Logs => self.open_logs(None),
             Page::Files => self.open_files(""),
+            Page::Properties => return self.open_editor(window, cx),
+            Page::Create => return self.open_wizard(window, cx),
             _ => {}
         }
         self.page = page;
+        cx.notify();
+    }
+
+    pub fn open_server(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.selected = Some(name.to_string());
+        self.copied = false;
+        self.page = Page::Overview;
         cx.notify();
     }
 
@@ -250,18 +194,12 @@ impl Blocky {
         self.selected
             .as_ref()
             .and_then(|name| self.servers.iter().find(|server| &server.name == name))
-            .or(self.servers.first())
     }
 
     pub fn log(&self) -> impl Iterator<Item = &String> {
         self.selected_server()
             .into_iter()
             .flat_map(|server| self.supervisor.log(&server.name))
-    }
-
-    pub fn select(&mut self, name: &str, cx: &mut Context<Self>) {
-        self.selected = Some(name.to_string());
-        cx.notify();
     }
 
     pub fn toggle_power(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -501,8 +439,38 @@ impl Blocky {
             }))
     }
 
-    fn rail(&self, p: &Palette, dark: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn rail(
+        &self,
+        current: Page,
+        p: &Palette,
+        dark: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let (text, bg, muted, track) = (p.text, p.bg, p.muted, p.track);
+        let item = |id: &'static str, label: &'static str, glyph: IconName, active: bool| {
+            div()
+                .id(id)
+                .role(Role::Button)
+                .test_support()
+                .aria_label(label)
+                .size(px(48.))
+                .rounded(px(14.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .when(active, |d| d.bg(text).text_color(bg))
+                .when(!active, |d| {
+                    d.text_color(muted)
+                        .hover(move |s| s.text_color(text).bg(track))
+                })
+                .child(Icon::new(glyph).size(px(20.)))
+        };
+        let pages: &[Page] = if current.in_server() {
+            &Page::SERVER
+        } else {
+            &Page::WORKSPACE
+        };
         div()
             .w(px(76.))
             .h_full()
@@ -514,26 +482,18 @@ impl Blocky {
             .border_r_1()
             .border_color(p.line)
             .child(draw::logo(p).size(px(36.)).mb(px(20.)))
-            .children(Page::ALL.map(|page| {
-                let active = page == self.page;
-                div()
-                    .id(page.nav_id())
-                    .role(Role::Button)
-                    .test_support()
-                    .aria_label(page.title())
-                    .size(px(48.))
-                    .rounded(px(14.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .when(active, |d| d.bg(text).text_color(bg))
-                    .when(!active, |d| {
-                        d.text_color(muted)
-                            .hover(move |s| s.text_color(text).bg(track))
-                    })
-                    .child(Icon::new(page.icon()).size(px(20.)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.go(page, cx)))
+            .when(current.in_server(), |rail| {
+                rail.child(
+                    item("nav-back", "All servers", IconName::ArrowLeft, false)
+                        .mb(px(12.))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.go(Page::Home, window, cx)),
+                        ),
+                )
+            })
+            .children(pages.iter().map(|&page| {
+                item(page.nav_id(), page.title(), page.icon(), page == current)
+                    .on_click(cx.listener(move |this, _, window, cx| this.go(page, window, cx)))
             }))
             .child(div().flex_1())
             .child(self.theme_toggle(p, dark, cx))
@@ -552,6 +512,17 @@ fn server_status(status: ServerStatus, p: &Palette) -> (&'static str, Hsla) {
     }
 }
 
+pub fn address(server: &MinecraftServer) -> String {
+    let host = std::net::UdpSocket::bind("0.0.0.0:0")
+        .and_then(|socket| {
+            socket.connect("192.0.2.1:9")?;
+            socket.local_addr()
+        })
+        .map(|local| local.ip().to_string())
+        .unwrap_or_else(|_| "localhost".to_string());
+    format!("{host}:{}", server.port)
+}
+
 fn server_kind(server: &MinecraftServer) -> String {
     format!("{:?} · {}", server.server_type, server.version)
 }
@@ -568,32 +539,31 @@ impl Render for Blocky {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = cx.theme().is_dark();
         let p = palette(self.look, dark);
-        let content = match self.page {
-            Page::Settings => self.settings(&p, cx).into_any_element(),
-            Page::Dashboard if self.look == Look::Bento => {
-                dashboard::render(self, &p, cx).into_any_element()
-            }
-            Page::Dashboard => nest::dashboard(self, &p, cx).into_any_element(),
-            Page::Servers => nest::servers_page(self, &p, cx).into_any_element(),
-            Page::Create => create::render(self, &p, cx).into_any_element(),
-            Page::Properties => properties::render(self, &p, cx),
-            Page::Activity => activity::render(self, &p, cx),
-            Page::Files => files::render(self, &p, cx),
-            page => div()
-                .p(px(28.))
-                .text_size(px(30.))
-                .font_weight(FontWeight::EXTRA_BOLD)
-                .child(page.title())
-                .into_any_element(),
+        let page = if self.page.in_server() && self.selected_server().is_none() {
+            Page::Home
+        } else {
+            self.page
+        };
+        let content = match (page, self.look) {
+            (Page::Settings, _) => self.settings(&p, cx).into_any_element(),
+            (Page::Home, Look::Bento) => dashboard::home(self, &p, cx).into_any_element(),
+            (Page::Home, Look::Nest) => nest::home(self, &p, cx).into_any_element(),
+            (Page::Overview, Look::Bento) => dashboard::overview(self, &p, cx).into_any_element(),
+            (Page::Overview, Look::Nest) => nest::overview(self, &p, cx).into_any_element(),
+            (Page::Console, _) => console::render(self, &p, cx),
+            (Page::Create, _) => create::render(self, &p, cx).into_any_element(),
+            (Page::Properties, _) => properties::render(self, &p, cx),
+            (Page::Logs, _) => activity::render(self, &p, cx),
+            (Page::Files, _) => files::render(self, &p, cx),
         };
         let body = match self.look {
             Look::Bento => div()
                 .flex_1()
                 .min_h_0()
                 .flex()
-                .child(self.rail(&p, dark, cx))
+                .child(self.rail(page, &p, dark, cx))
                 .child(content),
-            Look::Nest => nest::shell(self, &p, dark, content, cx),
+            Look::Nest => nest::shell(self, page, &p, dark, content, cx),
         };
         div()
             .size_full()
