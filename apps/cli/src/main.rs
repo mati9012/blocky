@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use blocky_core::files::{self, Transfer};
 use blocky_core::servers::{self, GameSettings, MOJANG_API, NewServer, PAPER_API, Sources};
 use blocky_core::{ServerStatus, ServerType};
-use blocky_core::{backups, logs, properties, stats};
+use blocky_core::{backups, logs, plugins, properties, stats};
 use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
@@ -76,6 +76,12 @@ enum Command {
         name: String,
         #[command(subcommand)]
         action: Option<BackupAction>,
+    },
+    #[command(about = "List a Paper server's plugins, or add, enable, disable and delete them")]
+    Plugins {
+        name: String,
+        #[command(subcommand)]
+        action: Option<PluginAction>,
     },
     #[command(about = "List the players online on a running server")]
     Players { name: String },
@@ -157,6 +163,26 @@ enum PropertiesAction {
     Set {
         #[arg(required = true, num_args = 2.., value_names = ["KEY", "VALUE"])]
         pairs: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum PluginAction {
+    #[command(about = "Copy a local .jar file into the plugins folder")]
+    Add {
+        path: std::path::PathBuf,
+        #[arg(long, help = "Replace a plugin with the same file name")]
+        force: bool,
+    },
+    #[command(about = "Enable a disabled plugin")]
+    Enable { plugin: String },
+    #[command(about = "Disable a plugin without deleting it")]
+    Disable { plugin: String },
+    #[command(about = "Delete a plugin")]
+    Rm {
+        plugin: String,
+        #[arg(long, help = "Do not ask for confirmation")]
+        yes: bool,
     },
 }
 
@@ -332,6 +358,7 @@ async fn run(
         }
         Command::Files { name, path, action } => files_command(home, &name, &path, action)?,
         Command::Backups { name, action } => backups_command(home, &name, action)?,
+        Command::Plugins { name, action } => plugins_command(home, &name, action)?,
         Command::Players { name } => {
             let port = stats::port(home, &name)?;
             let Some(players) = stats::ping(port) else {
@@ -441,6 +468,52 @@ fn confirm(question: &str) -> std::io::Result<bool> {
     let mut answer = String::new();
     std::io::stdin().read_line(&mut answer)?;
     Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
+}
+
+fn plugins_command(
+    home: &std::path::Path,
+    name: &str,
+    action: Option<PluginAction>,
+) -> Result<(), servers::Error> {
+    let done = match action {
+        None => {
+            let list = plugins::list(home, name)?;
+            if list.is_empty() {
+                println!("No plugins yet");
+            }
+            for plugin in list {
+                let state = if plugin.enabled {
+                    "enabled"
+                } else {
+                    "disabled"
+                };
+                println!("{}\t{state}\t{}", plugin.name, plugin.size);
+            }
+            return Ok(());
+        }
+        Some(PluginAction::Add { path, force }) => {
+            let added = plugins::add(home, name, &path, force)?;
+            format!("Added {added}")
+        }
+        Some(PluginAction::Enable { plugin }) => {
+            plugins::set_enabled(home, name, &plugin, true)?;
+            format!("Enabled {plugin}")
+        }
+        Some(PluginAction::Disable { plugin }) => {
+            plugins::set_enabled(home, name, &plugin, false)?;
+            format!("Disabled {plugin}")
+        }
+        Some(PluginAction::Rm { plugin, yes }) => {
+            if !yes && !confirm(&format!("Delete plugin {plugin}?"))? {
+                println!("Kept {plugin}");
+                return Ok(());
+            }
+            plugins::remove(home, name, &plugin)?;
+            format!("Deleted {plugin}")
+        }
+    };
+    println!("{}", plugins::applied(home, name, done));
+    Ok(())
 }
 
 fn backups_command(
