@@ -20,7 +20,7 @@ use crate::auth::{hex, random_bytes};
 use crate::servers::User;
 use crate::{Failure, Shared, fail};
 
-const UPLOAD_LIMIT: usize = 512 * 1024 * 1024;
+pub const UPLOAD_LIMIT: usize = 512 * 1024 * 1024;
 
 pub fn routes() -> Router<Shared> {
     Router::new()
@@ -201,7 +201,7 @@ async fn upload(
     Ok(Json(json!({ "path": result? })))
 }
 
-async fn receive(staging: &FsPath, local: &FsPath, body: Body) -> Result<(), Failure> {
+pub async fn receive(staging: &FsPath, local: &FsPath, body: Body) -> Result<(), Failure> {
     let broken = |error: std::io::Error| Failure::from(Error::from(error));
     tokio::fs::create_dir_all(staging).await.map_err(broken)?;
     let mut file = tokio::fs::File::create(local).await.map_err(broken)?;

@@ -230,11 +230,7 @@ fn sidebar(view: &Blocky, page: Page, p: &Palette, dark: bool, cx: &mut Context<
         nav_item("nav-back", "All servers", IconName::ArrowLeft, false, p)
             .on_click(cx.listener(|this, _, window, cx| this.go(Page::Home, window, cx)))
     });
-    let pages: &[Page] = if server.is_some() {
-        &Page::SERVER
-    } else {
-        &Page::WORKSPACE
-    };
+    let pages = view.pages();
     let count = view.servers.len();
     div()
         .w(px(240.))

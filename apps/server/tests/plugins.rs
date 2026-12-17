@@ -1,0 +1,76 @@
+mod common;
+
+use common::{Panel, add_server, create_admin, home};
+use serde_json::{Value, json};
+
+async fn call(request: reqwest::RequestBuilder) -> (u16, Value) {
+    let response = request.send().await.unwrap();
+    let status = response.status().as_u16();
+    (status, response.json().await.unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn lists_switches_uploads_and_deletes_plugins() {
+    let home = home("plugins-api");
+    add_server(&home, "survival");
+    let folder = home.join("servers/survival/server/plugins");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("Essentials.jar"), [1u8; 10]).unwrap();
+    let panel = Panel::start(&home);
+    let admin = create_admin(&panel).await;
+    let url = |path: &str| panel.api(&format!("/servers/survival/plugins{path}"));
+    assert_eq!(
+        call(admin.get(url(""))).await,
+        (
+            200,
+            json!([{"name": "Essentials.jar", "enabled": true, "size": 10}])
+        )
+    );
+    assert_eq!(
+        call(admin.post(url("/Essentials.jar/disable"))).await,
+        (200, json!({"message": "Disabled Essentials.jar"}))
+    );
+    assert!(folder.join("Essentials.jar.disabled").is_file());
+    assert_eq!(
+        call(admin.post(url("/Essentials.jar/enable"))).await,
+        (200, json!({"message": "Enabled Essentials.jar"}))
+    );
+    assert_eq!(
+        call(admin.post(url("?file=LuckPerms.jar")).body(vec![7u8; 5])).await,
+        (200, json!({"message": "Added LuckPerms.jar"}))
+    );
+    assert_eq!(
+        std::fs::read(folder.join("LuckPerms.jar")).unwrap(),
+        [7u8; 5]
+    );
+    assert_eq!(
+        call(admin.post(url("?file=LuckPerms.jar")).body(vec![8u8; 2])).await,
+        (409, json!({"error": "LuckPerms.jar already exists"}))
+    );
+    assert_eq!(
+        call(
+            admin
+                .post(url("?file=LuckPerms.jar&overwrite=true"))
+                .body(vec![8u8; 2])
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        call(admin.post(url("?file=evil.sh")).body("echo")).await,
+        (400, json!({"error": "evil.sh is not a plugin .jar file"}))
+    );
+    assert_eq!(
+        call(admin.delete(url("/LuckPerms.jar"))).await,
+        (200, json!({"message": "Deleted LuckPerms.jar"}))
+    );
+    assert_eq!(
+        call(admin.delete(url("/LuckPerms.jar"))).await,
+        (
+            404,
+            json!({"error": "server survival has no plugin LuckPerms.jar"})
+        )
+    );
+    assert_eq!(call(reqwest::Client::new().get(url(""))).await.0, 401);
+}

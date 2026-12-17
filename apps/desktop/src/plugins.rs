@@ -1,0 +1,272 @@
+use std::path::PathBuf;
+
+use blocky_core::plugins::{self, Plugin};
+use blocky_core::servers::Error;
+use gpui_kit::assets::IconName;
+use gpui_kit::{
+    AnyElement, Context, ExternalPaths, FontWeight, IntoElement, ParentElement, PathPromptOptions,
+    PromptLevel, SharedString, Styled, TestSupportExt, Window, div, prelude::*, px, white,
+};
+
+use crate::create::card;
+use crate::files::{button, size};
+use crate::{Blocky, Palette};
+
+pub struct Shelf {
+    pub server: String,
+    pub list: Vec<Plugin>,
+    pub message: Option<(SharedString, bool)>,
+}
+
+impl Blocky {
+    pub fn open_plugins(&mut self) {
+        let Some(server) = self.selected.clone() else {
+            self.plugins = None;
+            return;
+        };
+        let (list, message) = match plugins::list(&self.home, &server) {
+            Ok(list) => (list, None),
+            Err(error) => (Vec::new(), Some((error.to_string().into(), false))),
+        };
+        self.plugins = Some(Shelf {
+            server,
+            list,
+            message,
+        });
+    }
+
+    fn plugin_result(&mut self, result: Result<String, Error>, cx: &mut Context<Self>) {
+        let server = self.selected.clone().unwrap_or_default();
+        self.open_plugins();
+        if let Some(shelf) = self.plugins.as_mut() {
+            shelf.message = Some(match result {
+                Ok(done) => (plugins::applied(&self.home, &server, done).into(), true),
+                Err(error) => (error.to_string().into(), false),
+            });
+        }
+        cx.notify();
+    }
+
+    fn switch_plugin(&mut self, name: String, enabled: bool, cx: &mut Context<Self>) {
+        let server = self.selected.clone().unwrap_or_default();
+        let verb = if enabled { "Enabled" } else { "Disabled" };
+        let result = plugins::set_enabled(&self.home, &server, &name, enabled)
+            .map(|()| format!("{verb} {name}"));
+        self.plugin_result(result, cx);
+    }
+
+    fn confirm_plugin_delete(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!("Delete plugin {name}?"),
+            Some("This cannot be undone."),
+            &["Delete", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await == Ok(0) {
+                this.update(cx, |this, cx| {
+                    let server = this.selected.clone().unwrap_or_default();
+                    let result = plugins::remove(&this.home, &server, &name)
+                        .map(|()| format!("Deleted {name}"));
+                    this.plugin_result(result, cx);
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn choose_plugins(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Add".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = chosen.await {
+                this.update_in(cx, |this, window, cx| this.add_plugins(paths, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    pub fn add_plugins(
+        &mut self,
+        paths: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            for path in paths {
+                let Ok(result) = this.update(cx, |this, _| {
+                    let server = this.selected.clone().unwrap_or_default();
+                    plugins::add(&this.home, &server, &path, false)
+                }) else {
+                    return;
+                };
+                let existing = match result {
+                    Err(Error::FileExists(existing)) => existing,
+                    result => {
+                        this.update(cx, |this, cx| {
+                            this.plugin_result(result.map(|name| format!("Added {name}")), cx)
+                        })
+                        .ok();
+                        continue;
+                    }
+                };
+                let Ok(answer) = this.update_in(cx, |_, window, cx| {
+                    window.prompt(
+                        PromptLevel::Warning,
+                        &format!("{existing} already exists"),
+                        Some("Replace it?"),
+                        &["Replace", "Cancel"],
+                        cx,
+                    )
+                }) else {
+                    return;
+                };
+                let replace = answer.await == Ok(0);
+                this.update(cx, |this, cx| {
+                    let result = if replace {
+                        let server = this.selected.clone().unwrap_or_default();
+                        plugins::add(&this.home, &server, &path, true)
+                            .map(|name| format!("Added {name}"))
+                    } else {
+                        Ok(format!("Kept {existing}"))
+                    };
+                    this.plugin_result(result, cx);
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+}
+
+pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElement {
+    let Some(shelf) = view.plugins.as_ref() else {
+        return div().into_any_element();
+    };
+    let message = shelf.message.clone().map(|(text, ok)| {
+        div()
+            .id("plugins-message")
+            .test_support()
+            .aria_label(text.clone())
+            .text_size(px(13.))
+            .text_color(if ok { p.ok } else { p.warn })
+            .child(text)
+    });
+    let rows = shelf.list.iter().enumerate().map(|(index, plugin)| {
+        let (switched, deleted) = (plugin.name.clone(), plugin.name.clone());
+        let enabled = plugin.enabled;
+        let (label, glyph) = if enabled {
+            ("Disable", IconName::CirclePause)
+        } else {
+            ("Enable", IconName::CirclePlay)
+        };
+        div()
+            .id(SharedString::from(format!("plugin-{index}")))
+            .test_support()
+            .aria_label(plugin.name.clone())
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .py(px(8.))
+            .border_b_1()
+            .border_color(p.line)
+            .child(
+                div()
+                    .flex_1()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if enabled { p.text } else { p.muted })
+                    .child(plugin.name.clone()),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("plugin-{index}-state")))
+                    .test_support()
+                    .aria_label(if enabled { "Enabled" } else { "Disabled" })
+                    .w(px(80.))
+                    .text_size(px(13.))
+                    .text_color(if enabled { p.ok } else { p.muted })
+                    .child(if enabled { "Enabled" } else { "Disabled" }),
+            )
+            .child(
+                div()
+                    .w(px(80.))
+                    .text_color(p.muted)
+                    .text_size(px(13.))
+                    .child(size(plugin.size)),
+            )
+            .child(
+                button(format!("plugin-{index}-switch"), label, glyph, p).on_click(cx.listener(
+                    move |this, _, _, cx| this.switch_plugin(switched.clone(), !enabled, cx),
+                )),
+            )
+            .child(
+                button(
+                    format!("plugin-{index}-delete"),
+                    "Delete",
+                    IconName::Delete,
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.confirm_plugin_delete(deleted.clone(), window, cx)
+                })),
+            )
+    });
+    let empty = shelf
+        .list
+        .is_empty()
+        .then(|| div().text_color(p.muted).child("No plugins yet"));
+    div()
+        .id("plugins-page")
+        .size_full()
+        .overflow_y_scroll()
+        .px(px(20.))
+        .pb(px(20.))
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(16.))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(30.))
+                        .font_weight(FontWeight::EXTRA_BOLD)
+                        .child(format!("{} plugins", shelf.server)),
+                )
+                .children(message)
+                .child(
+                    button("plugin-add", "Add plugin", IconName::Plus, p)
+                        .bg(p.accent)
+                        .text_color(white())
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.choose_plugins(window, cx)),
+                        ),
+                ),
+        )
+        .child(
+            card("plugin-list", "Plugins", p)
+                .test_support()
+                .drag_over::<ExternalPaths>(|style, _, _, _| style.opacity(0.7))
+                .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                    this.add_plugins(paths.paths().to_vec(), window, cx)
+                }))
+                .child(
+                    div().text_size(px(13.)).text_color(p.muted).child(
+                        "Drop .jar files here. Disabled plugins stay on disk as .jar.disabled.",
+                    ),
+                )
+                .children(empty)
+                .children(rows),
+        )
+        .into_any_element()
+}

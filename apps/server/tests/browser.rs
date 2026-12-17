@@ -382,3 +382,43 @@ async fn administrator_sees_stats_and_manages_players() {
     wait_for_text(&page, "#server-status", "Offline").await;
     chrome.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn administrator_manages_plugins() {
+    let home = home("browser-plugins");
+    add_server(&home, "survival");
+    let folder = home.join("servers/survival/server/plugins");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("Essentials.jar"), [1u8; 10]).unwrap();
+    let panel = Panel::start(&home);
+    create_admin(&panel).await;
+    let mut chrome = browser(&home).await;
+    let page = chrome.new_page(panel.url.as_str()).await.unwrap();
+    fill(&page, "#login-username", "admin").await;
+    fill(&page, "#login-password", PASSWORD).await;
+    click(&page, "#login-submit").await;
+    click(&page, "#server-survival").await;
+    assert_eq!(text(&page, "#server-name").await, "survival");
+    click(&page, "#tab-plugins").await;
+    wait_for_text(&page, "#plugin-0 .name", "Essentials.jar").await;
+    click(&page, "#plugin-0-disable").await;
+    wait_for_text(&page, "#plugins-message", "Disabled Essentials.jar").await;
+    wait_for_text(&page, "#plugin-0", "Disabled").await;
+    assert!(folder.join("Essentials.jar.disabled").is_file());
+    click(&page, "#plugin-0-enable").await;
+    wait_for_text(&page, "#plugins-message", "Enabled Essentials.jar").await;
+    let upload = "const input = document.getElementById('plugin-input'); const data = new DataTransfer(); data.items.add(new File(['abc'], 'Essentials.jar')); input.files = data.files; input.dispatchEvent(new Event('change'));";
+    page.evaluate(upload).await.unwrap();
+    wait_for_text(&page, "#ask-message", "already exists. Replace it?").await;
+    click(&page, "#ask-submit").await;
+    wait_for_text(&page, "#plugins-message", "Added Essentials.jar").await;
+    assert_eq!(
+        std::fs::read(folder.join("Essentials.jar")).unwrap(),
+        b"abc"
+    );
+    click(&page, "#plugin-0-delete").await;
+    wait_for_text(&page, "#ask-message", "This cannot be undone").await;
+    click(&page, "#ask-submit").await;
+    wait_for_text(&page, "#plugin-list", "No plugins yet").await;
+    chrome.close().await.unwrap();
+}

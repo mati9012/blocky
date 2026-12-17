@@ -611,6 +611,69 @@ async function showBackups(name) {
   await refresh();
 }
 
+async function showPlugins(name) {
+  tab("plugins-tab");
+  const base = `/servers/${name}/plugins`;
+  const message = document.getElementById("plugins-message");
+  const list = document.getElementById("plugin-list");
+  const say = (text, failed = false) => {
+    message.className = failed ? "message failed" : "message";
+    message.textContent = text;
+  };
+  const run = async (work) => {
+    try {
+      const result = await work();
+      if (result?.message) say(result.message);
+    } catch (error) {
+      say(error.message, true);
+    }
+    await refresh();
+  };
+  const refresh = async () => {
+    const plugins = await api(base);
+    list.replaceChildren();
+    if (plugins.length === 0) list.append(element("p", { className: "empty", textContent: "No plugins yet" }));
+    plugins.forEach((plugin, index) => {
+      const action = (label, work) => {
+        const button = element("button", { type: "button", className: "small", textContent: label, id: `plugin-${index}-${label.toLowerCase()}` });
+        button.addEventListener("click", () => run(work));
+        return button;
+      };
+      const path = `${base}/${encodeURIComponent(plugin.name)}`;
+      list.append(element("div", { className: plugin.enabled ? "entry" : "entry off", id: `plugin-${index}` }, [
+        element("span", { className: "name", textContent: plugin.name }),
+        element("span", { className: "muted", textContent: plugin.enabled ? "Enabled" : "Disabled" }),
+        element("span", { className: "muted size", textContent: size(plugin.size) }),
+        plugin.enabled
+          ? action("Disable", () => api(`${path}/disable`, {}))
+          : action("Enable", () => api(`${path}/enable`, {})),
+        action("Delete", async () => {
+          const sure = await ask(`Delete plugin ${plugin.name}? This cannot be undone.`, null, "Delete");
+          return sure ? api(path, {}, "DELETE") : null;
+        }),
+      ]));
+    });
+  };
+  const input = document.getElementById("plugin-input");
+  document.getElementById("plugin-upload").addEventListener("click", () => input.click());
+  input.addEventListener("change", () => run(async () => {
+    let last = null;
+    for (const file of input.files) {
+      const send = async (overwrite) => {
+        const query = new URLSearchParams({ file: file.name, overwrite });
+        const response = await fetch(`/api/v1${base}?${query}`, { method: "POST", body: file });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || response.statusText);
+        return data;
+      };
+      last = (await overwriting(send)) ?? last;
+    }
+    input.value = "";
+    return last;
+  }));
+  await refresh();
+}
+
 function tab(template) {
   document.getElementById("tab").replaceChildren(document.getElementById(template).content.cloneNode(true));
 }
@@ -620,12 +683,13 @@ async function showServer(name, view = "console", path = "") {
   const server = await api(`/servers/${name}`);
   document.getElementById("server-name").textContent = server.name;
   document.getElementById("server-kind").textContent = `${KINDS[server.type]} ${server.version} · ${server.memory_mb} MB RAM · port ${server.port}`;
+  document.getElementById("tab-plugins").hidden = !["paper", "purpur"].includes(server.type);
   for (const link of document.querySelectorAll("#server-tabs a")) {
     const target = link.dataset.tab;
     link.href = target === "console" ? `#/servers/${name}` : `#/servers/${name}/${target}`;
     link.classList.toggle("active", target === view || (target === "files" && view === "edit"));
   }
-  const pages = { settings: showSettings, logs: showLogs, files: showFiles, edit: showEditor, backups: showBackups, players: showPlayers };
+  const pages = { settings: showSettings, logs: showLogs, files: showFiles, edit: showEditor, backups: showBackups, players: showPlayers, plugins: showPlugins };
   if (pages[view]) {
     renderActions(name, server.status);
     return pages[view](name, path);

@@ -70,6 +70,7 @@
     <a data-tab="players" id="tab-players">Players</a>
     <a data-tab="settings" id="tab-settings">Settings</a>
     <a data-tab="logs" id="tab-logs">Logs</a>
+    <a data-tab="plugins" id="tab-plugins">Plugins</a>
     <a data-tab="files" id="tab-files">Files</a>
     <a data-tab="backups" id="tab-backups">Backups</a>
   </nav>
@@ -141,6 +142,22 @@
     </form>
     <div class="list" id="whitelist-list"></div>
   </div>
+</template>
+
+<template id="plugins-tab">
+  <div class="head">
+    <p class="muted grow">Paper loads every .jar in the plugins folder. Disabled plugins stay on disk as .jar.disabled.</p>
+    <button type="button" id="plugin-upload">Upload plugin</button>
+    <input type="file" id="plugin-input" accept=".jar" multiple hidden>
+  </div>
+  <form class="card ask" id="ask" hidden>
+    <span id="ask-message"></span>
+    <input id="ask-input" autocomplete="off">
+    <button type="submit" id="ask-submit"></button>
+    <button type="button" class="quiet" id="ask-cancel">Cancel</button>
+  </form>
+  <p class="message" id="plugins-message" role="status"></p>
+  <div class="card list" id="plugin-list"></div>
 </template>
 
 <template id="backups-tab">

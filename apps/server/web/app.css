@@ -120,3 +120,4 @@ a.small { padding: 6px 10px; font-size: 12px; font-weight: 700; border-radius: 8
 #resources { margin-top: 14px; }
 .section + .section { margin-top: 16px; }
 @media (max-width: 900px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+.entry.off .name { color: var(--muted); }

@@ -8,6 +8,7 @@ mod files;
 mod metrics;
 mod nest;
 mod players;
+mod plugins;
 mod properties;
 
 use std::borrow::Cow;
@@ -36,6 +37,7 @@ pub enum Page {
     Overview,
     Console,
     Players,
+    Plugins,
     Files,
     Logs,
     Backups,
@@ -44,10 +46,11 @@ pub enum Page {
 
 impl Page {
     pub const WORKSPACE: [Page; 2] = [Page::Home, Page::Settings];
-    pub const SERVER: [Page; 7] = [
+    pub const SERVER: [Page; 8] = [
         Page::Overview,
         Page::Console,
         Page::Players,
+        Page::Plugins,
         Page::Files,
         Page::Logs,
         Page::Backups,
@@ -66,6 +69,7 @@ impl Page {
             Page::Overview => "Overview",
             Page::Console => "Console",
             Page::Players => "Players",
+            Page::Plugins => "Plugins",
             Page::Files => "Files",
             Page::Logs => "Logs",
             Page::Backups => "Backups",
@@ -80,6 +84,7 @@ impl Page {
             Page::Overview => "nav-overview",
             Page::Console => "nav-console",
             Page::Players => "nav-players",
+            Page::Plugins => "nav-plugins",
             Page::Files => "nav-files",
             Page::Logs => "nav-logs",
             Page::Backups => "nav-backups",
@@ -95,6 +100,7 @@ impl Page {
             Page::Overview => IconName::LayoutDashboard,
             Page::Console => IconName::SquareTerminal,
             Page::Players => IconName::Users,
+            Page::Plugins => IconName::Puzzle,
             Page::Files => IconName::Folder,
             Page::Logs => IconName::ScrollText,
             Page::Backups => IconName::DatabaseBackup,
@@ -126,6 +132,7 @@ pub struct Blocky {
     pub viewer: Option<activity::Viewer>,
     pub browser: Option<files::Browser>,
     pub shelf: Option<backups::Shelf>,
+    pub plugins: Option<plugins::Shelf>,
     pub metrics: metrics::Metrics,
     pub roster: players::Roster,
     home: PathBuf,
@@ -166,6 +173,7 @@ impl Blocky {
             viewer: None,
             browser: None,
             shelf: None,
+            plugins: None,
             metrics: metrics::Metrics::new(home),
             roster: players::Roster::new(window, cx),
             home: home.to_path_buf(),
@@ -181,6 +189,7 @@ impl Blocky {
             Page::Files => self.open_files(""),
             Page::Backups => self.open_backups(),
             Page::Players => self.open_players(),
+            Page::Plugins => self.open_plugins(),
             Page::Properties => return self.open_editor(window, cx),
             Page::Create => return self.open_wizard(window, cx),
             _ => {}
@@ -210,6 +219,19 @@ impl Blocky {
         self.command
             .update(cx, |input, cx| input.set_value("", window, cx));
         cx.notify();
+    }
+
+    pub fn pages(&self) -> Vec<Page> {
+        if !self.page.in_server() {
+            return Page::WORKSPACE.to_vec();
+        }
+        let plugins = self
+            .selected_server()
+            .is_some_and(|server| blocky_core::plugins::supported(server.server_type));
+        Page::SERVER
+            .into_iter()
+            .filter(|page| *page != Page::Plugins || plugins)
+            .collect()
     }
 
     pub fn selected_server(&self) -> Option<&MinecraftServer> {
@@ -493,11 +515,7 @@ impl Blocky {
                 })
                 .child(Icon::new(glyph).size(px(20.)))
         };
-        let pages: &[Page] = if current.in_server() {
-            &Page::SERVER
-        } else {
-            &Page::WORKSPACE
-        };
+        let pages = self.pages();
         div()
             .w(px(76.))
             .h_full()
@@ -584,6 +602,7 @@ impl Render for Blocky {
             (Page::Files, _) => files::render(self, &p, cx),
             (Page::Backups, _) => backups::render(self, &p, cx),
             (Page::Players, _) => players::render(self, &p, cx),
+            (Page::Plugins, _) => plugins::render(self, &p, cx),
         };
         let body = match self.look {
             Look::Bento => div()

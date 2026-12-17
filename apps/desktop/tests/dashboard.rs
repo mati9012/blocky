@@ -135,7 +135,9 @@ fn entering_a_server_shows_its_pages_and_back_leads_home(cx: &mut TestAppContext
             assert_eq!(view.read(cx).selected_server().unwrap().name, "modded");
             assert_eq!(window.find("hero-status").label(), Some("Offline"));
             assert!(window.try_find("nav-home").is_none());
-            for page in Page::SERVER {
+            let pages = view.read(cx).pages();
+            assert!(!pages.contains(&Page::Plugins));
+            for page in pages {
                 window.click(page.nav_id(), cx);
                 window.render_frame(cx);
                 assert_eq!(view.read(cx).page, page, "{look:?}");
