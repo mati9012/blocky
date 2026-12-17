@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use blocky_core::files::{self, Transfer};
 use blocky_core::servers::{self, GameSettings, MOJANG_API, NewServer, PAPER_API, Sources};
 use blocky_core::{ServerStatus, ServerType};
-use blocky_core::{logs, properties};
+use blocky_core::{backups, logs, properties};
 use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
@@ -70,6 +70,12 @@ enum Command {
         path: String,
         #[command(subcommand)]
         action: Option<FilesAction>,
+    },
+    #[command(about = "List a server's backups, or create, restore and delete them")]
+    Backups {
+        name: String,
+        #[command(subcommand)]
+        action: Option<BackupAction>,
     },
     #[command(about = "Print a server's Minecraft log, latest.log by default")]
     Logs {
@@ -138,6 +144,26 @@ enum PropertiesAction {
     Set {
         #[arg(required = true, num_args = 2.., value_names = ["KEY", "VALUE"])]
         pairs: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum BackupAction {
+    #[command(about = "Zip the server folder into a new backup; the server must be stopped")]
+    Create,
+    #[command(
+        about = "Replace the server folder with a backup, after saving the current state as a backup"
+    )]
+    Restore {
+        backup: String,
+        #[arg(long, help = "Do not ask for confirmation")]
+        yes: bool,
+    },
+    #[command(about = "Delete a backup")]
+    Rm {
+        backup: String,
+        #[arg(long, help = "Do not ask for confirmation")]
+        yes: bool,
     },
 }
 
@@ -292,6 +318,7 @@ async fn run(
             println!("Stopped {name}");
         }
         Command::Files { name, path, action } => files_command(home, &name, &path, action)?,
+        Command::Backups { name, action } => backups_command(home, &name, action)?,
         Command::Logs {
             name, list: true, ..
         } => {
@@ -347,6 +374,55 @@ fn remind_restart(home: &std::path::Path, name: &str) -> Result<(), servers::Err
     Ok(())
 }
 
+fn confirm(question: &str) -> std::io::Result<bool> {
+    print!("{question} [y/N] ");
+    std::io::Write::flush(&mut std::io::stdout())?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
+}
+
+fn backups_command(
+    home: &std::path::Path,
+    name: &str,
+    action: Option<BackupAction>,
+) -> Result<(), servers::Error> {
+    match action {
+        None => {
+            let list = backups::list(home, name)?;
+            if list.is_empty() {
+                println!("No backups yet");
+            }
+            for backup in list {
+                println!("{}\t{}", backup.name, backup.size);
+            }
+        }
+        Some(BackupAction::Create) => {
+            let backup = backups::create(home, name)?;
+            println!("Created backup {} ({} bytes)", backup.name, backup.size);
+        }
+        Some(BackupAction::Restore { backup, yes }) => {
+            let question = format!("Replace {name} with backup {backup}?");
+            if !yes && !confirm(&question)? {
+                println!("Kept {name} as it is");
+                return Ok(());
+            }
+            let safety = backups::restore(home, name, &backup)?;
+            println!("Saved the current state as backup {}", safety.name);
+            println!("Restored {name} from {backup}");
+        }
+        Some(BackupAction::Rm { backup, yes }) => {
+            if !yes && !confirm(&format!("Delete backup {backup}?"))? {
+                println!("Kept {backup}");
+                return Ok(());
+            }
+            backups::remove(home, name, &backup)?;
+            println!("Deleted backup {backup}");
+        }
+    }
+    Ok(())
+}
+
 fn files_command(
     home: &std::path::Path,
     name: &str,
@@ -383,15 +459,9 @@ fn files_command(
             println!("Renamed {path} to {target}");
         }
         Some(FilesAction::Rm { path, yes }) => {
-            if !yes {
-                print!("Delete {path}? [y/N] ");
-                std::io::Write::flush(&mut std::io::stdout())?;
-                let mut answer = String::new();
-                std::io::stdin().read_line(&mut answer)?;
-                if !matches!(answer.trim(), "y" | "Y" | "yes") {
-                    println!("Kept {path}");
-                    return Ok(());
-                }
+            if !yes && !confirm(&format!("Delete {path}?"))? {
+                println!("Kept {path}");
+                return Ok(());
             }
             files::remove(home, name, &path)?;
             println!("Deleted {path}");

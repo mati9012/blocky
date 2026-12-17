@@ -59,6 +59,10 @@ pub enum Error {
     NotText(String),
     #[error("server {0} is already running in {1}")]
     Busy(String, String),
+    #[error("stop server {0} first")]
+    Running(String),
+    #[error("server {0} has no backup {1}")]
+    BackupNotFound(String, String),
     #[error(transparent)]
     Database(#[from] rusqlite::Error),
     #[error(transparent)]

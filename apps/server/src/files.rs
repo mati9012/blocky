@@ -1,5 +1,5 @@
 use std::io::Write;
-use std::path::{Path as FsPath, PathBuf};
+use std::path::Path as FsPath;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
@@ -235,7 +235,10 @@ async fn download(
     tokio::task::spawn_blocking(move || {
         let mut out = Channel(sender.clone());
         let result = if folder {
-            zip_folder(&path, &mut out)
+            blocky_core::backups::zip_folder(
+                &path,
+                std::io::BufWriter::with_capacity(64 * 1024, &mut out),
+            )
         } else {
             std::fs::File::open(&path)
                 .and_then(|mut file| std::io::copy(&mut file, &mut out).map(drop))
@@ -281,31 +284,4 @@ impl Write for Channel {
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
-}
-
-fn zip_folder(folder: &FsPath, out: &mut Channel) -> std::io::Result<()> {
-    let mut zip = zip::ZipWriter::new_stream(std::io::BufWriter::with_capacity(64 * 1024, out));
-    let mut pending: Vec<(PathBuf, String)> = vec![(folder.to_path_buf(), String::new())];
-    while let Some((directory, prefix)) = pending.pop() {
-        for entry in std::fs::read_dir(&directory)? {
-            let entry = entry?;
-            let kind = entry.file_type()?;
-            let Ok(file) = entry.file_name().into_string() else {
-                continue;
-            };
-            let inside = format!("{prefix}{file}");
-            let options = zip::write::SimpleFileOptions::default()
-                .large_file(kind.is_file() && entry.metadata()?.len() > u32::MAX.into());
-            if kind.is_dir() {
-                zip.add_directory(inside.as_str(), options)
-                    .map_err(std::io::Error::other)?;
-                pending.push((entry.path(), format!("{inside}/")));
-            } else if kind.is_file() {
-                zip.start_file(inside.as_str(), options)
-                    .map_err(std::io::Error::other)?;
-                std::io::copy(&mut std::fs::File::open(entry.path())?, &mut zip)?;
-            }
-        }
-    }
-    zip.finish().map_err(std::io::Error::other)?.flush()
 }

@@ -21,7 +21,6 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
-zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
@@ -29,3 +28,4 @@ chromiumoxide = "0.9.1"
 flate2 = "1.1.11"
 tokio-tungstenite = "0.30.0"
 reqwest = { version = "0.12.28", default-features = false, features = ["json", "cookies"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

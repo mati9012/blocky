@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+pub mod backups;
 pub mod db;
 pub mod files;
 pub mod java;
