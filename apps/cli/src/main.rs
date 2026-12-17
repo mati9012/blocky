@@ -45,6 +45,18 @@ enum Command {
         )]
         java: Option<PathBuf>,
     },
+    #[command(about = "Run the web panel; Ctrl+C stops it and the servers it started")]
+    Web {
+        #[arg(long, default_value = "0.0.0.0")]
+        host: String,
+        #[arg(long, default_value_t = 8080)]
+        port: u16,
+        #[arg(
+            long,
+            help = "Java executable [default: $JAVA_HOME/bin/java, then java]"
+        )]
+        java: Option<PathBuf>,
+    },
     #[command(about = "Show or change a server's server.properties")]
     Properties {
         name: String,
@@ -243,6 +255,16 @@ async fn run(
                 server.memory_mb,
                 server.directory.display()
             );
+        }
+        Command::Web { host, port, java } => {
+            blocky_server::serve(
+                home.to_path_buf(),
+                blocky_core::java::find(java),
+                sources.clone(),
+                &host,
+                port,
+            )
+            .await?;
         }
         Command::Servers => {
             let servers = servers::list(home)?;

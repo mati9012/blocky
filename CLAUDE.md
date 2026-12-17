@@ -37,7 +37,7 @@ cargo test
 ```text
 crates/core   modele domenowe, SQLite (~/.blocky/blocky.db), pliki, logi, procesy
 apps/cli      binarny `blocky`
-apps/server   panel web `blocky-server` (axum, REST /api/v1, statyczne HTML/JS z apps/server/web)
+apps/server   panel web: biblioteka + binarny `blocky-server`, w CLI jako `blocky web` (axum, REST /api/v1, statyczne HTML/JS z apps/server/web)
 apps/desktop  aplikacja desktop `blocky-desktop` (gpui-kit 1.0, wygląd Nest lub Bento, przełączany w Settings)
 docs/spec.md  specyfikacja produktu
 ```
