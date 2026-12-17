@@ -64,6 +64,7 @@ const LABELS = {
 const KINDS = { paper: "Paper", vanilla: "Vanilla", purpur: "Purpur", fabric: "Fabric", forge: "Forge", neoforge: "NeoForge" };
 let socket = null;
 let refresh = null;
+let statusUpdates = 0;
 
 function element(tag, properties = {}, children = []) {
   const node = Object.assign(document.createElement(tag), properties);
@@ -189,8 +190,9 @@ function renderActions(name, status) {
     button.addEventListener("click", async () => {
       document.getElementById("action-error").textContent = "";
       try {
+        const before = statusUpdates;
         const server = await api(`/servers/${name}/${action}`, {});
-        renderActions(name, server.status);
+        if (statusUpdates === before) renderActions(name, server.status);
       } catch (error) {
         document.getElementById("action-error").textContent = error.message;
       }
@@ -470,7 +472,10 @@ async function showServer(name, view = "console", path = "") {
   socket.addEventListener("message", (event) => {
     const data = JSON.parse(event.data);
     if (data.log !== undefined) logLine(data.log);
-    if (data.status !== undefined) renderActions(name, data.status);
+    if (data.status !== undefined) {
+      statusUpdates += 1;
+      renderActions(name, data.status);
+    }
   });
   const open = socket;
   document.getElementById("console-form").addEventListener("submit", (event) => {
