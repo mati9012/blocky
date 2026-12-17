@@ -5,7 +5,9 @@ mod create;
 mod dashboard;
 mod draw;
 mod files;
+mod metrics;
 mod nest;
+mod players;
 mod properties;
 
 use std::borrow::Cow;
@@ -33,6 +35,7 @@ pub enum Page {
     Create,
     Overview,
     Console,
+    Players,
     Files,
     Logs,
     Backups,
@@ -41,9 +44,10 @@ pub enum Page {
 
 impl Page {
     pub const WORKSPACE: [Page; 2] = [Page::Home, Page::Settings];
-    pub const SERVER: [Page; 6] = [
+    pub const SERVER: [Page; 7] = [
         Page::Overview,
         Page::Console,
+        Page::Players,
         Page::Files,
         Page::Logs,
         Page::Backups,
@@ -61,6 +65,7 @@ impl Page {
             Page::Create => "Create Server",
             Page::Overview => "Overview",
             Page::Console => "Console",
+            Page::Players => "Players",
             Page::Files => "Files",
             Page::Logs => "Logs",
             Page::Backups => "Backups",
@@ -74,6 +79,7 @@ impl Page {
             Page::Create => "nav-create",
             Page::Overview => "nav-overview",
             Page::Console => "nav-console",
+            Page::Players => "nav-players",
             Page::Files => "nav-files",
             Page::Logs => "nav-logs",
             Page::Backups => "nav-backups",
@@ -88,6 +94,7 @@ impl Page {
             Page::Create => IconName::Plus,
             Page::Overview => IconName::LayoutDashboard,
             Page::Console => IconName::SquareTerminal,
+            Page::Players => IconName::Users,
             Page::Files => IconName::Folder,
             Page::Logs => IconName::ScrollText,
             Page::Backups => IconName::DatabaseBackup,
@@ -119,6 +126,8 @@ pub struct Blocky {
     pub viewer: Option<activity::Viewer>,
     pub browser: Option<files::Browser>,
     pub shelf: Option<backups::Shelf>,
+    pub metrics: metrics::Metrics,
+    pub roster: players::Roster,
     home: PathBuf,
     sources: Sources,
     command: Entity<InputState>,
@@ -157,6 +166,8 @@ impl Blocky {
             viewer: None,
             browser: None,
             shelf: None,
+            metrics: metrics::Metrics::new(home),
+            roster: players::Roster::new(window, cx),
             home: home.to_path_buf(),
             sources,
             command,
@@ -169,6 +180,7 @@ impl Blocky {
             Page::Logs => self.open_logs(None),
             Page::Files => self.open_files(""),
             Page::Backups => self.open_backups(),
+            Page::Players => self.open_players(),
             Page::Properties => return self.open_editor(window, cx),
             Page::Create => return self.open_wizard(window, cx),
             _ => {}
@@ -181,6 +193,7 @@ impl Blocky {
         self.selected = Some(name.to_string());
         self.copied = false;
         self.page = Page::Overview;
+        self.load_metrics();
         cx.notify();
     }
 
@@ -236,7 +249,12 @@ impl Blocky {
                 server.status = *status;
             }
         }
-        if !events.is_empty() {
+        let watching = matches!(self.page, Page::Home | Page::Overview | Page::Players);
+        if watching && self.metrics_due() {
+            self.load_metrics();
+            self.load_whitelist();
+            cx.notify();
+        } else if !events.is_empty() {
             cx.notify();
         }
     }
@@ -565,6 +583,7 @@ impl Render for Blocky {
             (Page::Logs, _) => activity::render(self, &p, cx),
             (Page::Files, _) => files::render(self, &p, cx),
             (Page::Backups, _) => backups::render(self, &p, cx),
+            (Page::Players, _) => players::render(self, &p, cx),
         };
         let body = match self.look {
             Look::Bento => div()

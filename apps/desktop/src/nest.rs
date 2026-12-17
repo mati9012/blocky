@@ -354,12 +354,19 @@ pub fn home(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElement 
                     online.len().to_string(),
                 ))
                 .child(summary(
+                    "summary-players",
+                    IconName::Users,
+                    "Players",
+                    crate::metrics::players_online(view).to_string(),
+                ))
+                .child(summary(
                     "summary-memory",
                     IconName::MemoryStick,
                     "Memory in use",
                     format!("{:.1} GB", memory as f32 / 1024.),
                 )),
         )
+        .child(crate::metrics::resources(view, p))
         .child(servers(view, p, cx).flex_1())
         .into_any_element()
 }
@@ -510,6 +517,7 @@ pub fn overview(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElem
         .px(px(20.))
         .pb(px(20.))
         .child(hero(view, server, p, cx))
+        .child(crate::metrics::stats(view, p, cx))
         .child(
             div()
                 .flex()

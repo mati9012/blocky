@@ -152,7 +152,7 @@ pub fn home(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElement 
         .child(
             div()
                 .grid()
-                .grid_cols(3)
+                .grid_cols(4)
                 .gap(px(16.))
                 .child(figure(
                     "summary-servers",
@@ -161,11 +161,17 @@ pub fn home(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElement 
                 ))
                 .child(figure("summary-online", "Online", count.to_string()))
                 .child(figure(
+                    "summary-players",
+                    "Players",
+                    crate::metrics::players_online(view).to_string(),
+                ))
+                .child(figure(
                     "summary-memory",
                     "Memory in use",
                     format!("{:.1} GB", memory as f32 / 1024.),
                 )),
         )
+        .child(crate::metrics::resources(view, p))
         .child(
             tile("server-list", p)
                 .flex_1()
@@ -325,6 +331,7 @@ pub fn overview(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElem
                     ),
                 ),
         )
+        .child(crate::metrics::stats(view, p, cx))
         .child(
             div()
                 .grid()

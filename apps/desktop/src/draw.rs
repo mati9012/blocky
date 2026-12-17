@@ -1,4 +1,6 @@
-use gpui_kit::{Canvas, PathBuilder, Pixels, Point, canvas, point};
+use gpui_kit::{
+    Canvas, Hsla, LineCap, PathBuilder, PathStyle, Pixels, Point, StrokeOptions, canvas, point,
+};
 
 use crate::Palette;
 
@@ -31,6 +33,38 @@ pub fn logo(p: &Palette) -> Canvas<()> {
                 if let Ok(path) = path.build() {
                     window.paint_path(path, color);
                 }
+            }
+        },
+    )
+}
+
+pub fn spark(values: Vec<f32>, color: Hsla) -> Canvas<()> {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            if values.len() < 2 {
+                return;
+            }
+            let high = values.iter().copied().fold(1.0_f32, f32::max);
+            let step = bounds.size.width / (values.len() - 1) as f32;
+            let mut path = PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions {
+                line_width: 2.0,
+                line_cap: LineCap::Round,
+                ..Default::default()
+            }));
+            for (index, value) in values.iter().enumerate() {
+                let to = point(
+                    bounds.origin.x + step * index as f32,
+                    bounds.origin.y + bounds.size.height * (1.0 - value / high),
+                );
+                if index == 0 {
+                    path.move_to(to);
+                } else {
+                    path.line_to(to);
+                }
+            }
+            if let Ok(path) = path.build() {
+                window.paint_path(path, color);
             }
         },
     )
