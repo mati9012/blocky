@@ -293,7 +293,7 @@ impl Blocky {
     }
 }
 
-fn button(
+pub(crate) fn button(
     id: impl Into<SharedString>,
     label: &'static str,
     glyph: IconName,
@@ -353,7 +353,7 @@ fn message(browser: &Browser, p: &Palette) -> Option<impl IntoElement> {
     })
 }
 
-fn size(bytes: u64) -> String {
+pub(crate) fn size(bytes: u64) -> String {
     match bytes {
         0..1024 => format!("{bytes} B"),
         1024..1048576 => format!("{:.1} KB", bytes as f64 / 1024.),

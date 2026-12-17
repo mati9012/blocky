@@ -1,4 +1,5 @@
 mod activity;
+mod backups;
 mod console;
 mod create;
 mod dashboard;
@@ -34,16 +35,18 @@ pub enum Page {
     Console,
     Files,
     Logs,
+    Backups,
     Properties,
 }
 
 impl Page {
     pub const WORKSPACE: [Page; 2] = [Page::Home, Page::Settings];
-    pub const SERVER: [Page; 5] = [
+    pub const SERVER: [Page; 6] = [
         Page::Overview,
         Page::Console,
         Page::Files,
         Page::Logs,
+        Page::Backups,
         Page::Properties,
     ];
 
@@ -60,6 +63,7 @@ impl Page {
             Page::Console => "Console",
             Page::Files => "Files",
             Page::Logs => "Logs",
+            Page::Backups => "Backups",
         }
     }
 
@@ -72,6 +76,7 @@ impl Page {
             Page::Console => "nav-console",
             Page::Files => "nav-files",
             Page::Logs => "nav-logs",
+            Page::Backups => "nav-backups",
             Page::Properties => "nav-properties",
         }
     }
@@ -85,6 +90,7 @@ impl Page {
             Page::Console => IconName::SquareTerminal,
             Page::Files => IconName::Folder,
             Page::Logs => IconName::ScrollText,
+            Page::Backups => IconName::DatabaseBackup,
         }
     }
 }
@@ -112,6 +118,7 @@ pub struct Blocky {
     pub editor: Option<properties::Editor>,
     pub viewer: Option<activity::Viewer>,
     pub browser: Option<files::Browser>,
+    pub shelf: Option<backups::Shelf>,
     home: PathBuf,
     sources: Sources,
     command: Entity<InputState>,
@@ -149,6 +156,7 @@ impl Blocky {
             editor: None,
             viewer: None,
             browser: None,
+            shelf: None,
             home: home.to_path_buf(),
             sources,
             command,
@@ -160,6 +168,7 @@ impl Blocky {
         match page {
             Page::Logs => self.open_logs(None),
             Page::Files => self.open_files(""),
+            Page::Backups => self.open_backups(),
             Page::Properties => return self.open_editor(window, cx),
             Page::Create => return self.open_wizard(window, cx),
             _ => {}
@@ -555,6 +564,7 @@ impl Render for Blocky {
             (Page::Properties, _) => properties::render(self, &p, cx),
             (Page::Logs, _) => activity::render(self, &p, cx),
             (Page::Files, _) => files::render(self, &p, cx),
+            (Page::Backups, _) => backups::render(self, &p, cx),
         };
         let body = match self.look {
             Look::Bento => div()

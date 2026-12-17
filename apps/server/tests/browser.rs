@@ -303,3 +303,43 @@ async fn administrator_manages_files() {
     assert!(!root.join("plugins/Essentials/settings.yml").exists());
     chrome.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn administrator_backs_up_and_restores() {
+    let home = home("browser-backups");
+    add_server(&home, "survival");
+    let level = home.join("servers/survival/server/level.dat");
+    std::fs::write(&level, "before").unwrap();
+    let panel = Panel::start(&home);
+    create_admin(&panel).await;
+    let mut chrome = browser(&home).await;
+    let page = chrome.new_page(panel.url.as_str()).await.unwrap();
+    fill(&page, "#login-username", "admin").await;
+    fill(&page, "#login-password", PASSWORD).await;
+    click(&page, "#login-submit").await;
+    click(&page, "#server-survival").await;
+    assert_eq!(text(&page, "#server-name").await, "survival");
+    click(&page, "#tab-backups").await;
+    wait_for_text(&page, "#backup-list", "No backups yet").await;
+    click(&page, "#backup-create").await;
+    wait_for_text(&page, "#backups-message", "Created backup").await;
+    wait_for_text(&page, "#backup-0 .name", ".zip").await;
+    std::fs::write(&level, "after").unwrap();
+    click(&page, "#backup-0-restore").await;
+    wait_for_text(&page, "#ask-message", "saved as a new backup first").await;
+    click(&page, "#ask-submit").await;
+    wait_for_text(&page, "#backups-message", "The previous state is backup").await;
+    assert_eq!(std::fs::read_to_string(&level).unwrap(), "before");
+    wait_for_text(&page, "#backup-1 .name", ".zip").await;
+    click(&page, "#backup-0-delete").await;
+    wait_for_text(&page, "#ask-message", "This cannot be undone").await;
+    click(&page, "#ask-submit").await;
+    wait_for_text(&page, "#backups-message", "Deleted").await;
+    assert_eq!(
+        std::fs::read_dir(home.join("backups/survival"))
+            .unwrap()
+            .count(),
+        1
+    );
+    chrome.close().await.unwrap();
+}

@@ -446,6 +446,67 @@ async function showEditor(name, path) {
   });
 }
 
+async function showBackups(name) {
+  tab("backups-tab");
+  const base = `/servers/${name}/backups`;
+  const message = document.getElementById("backups-message");
+  const list = document.getElementById("backup-list");
+  const say = (text, failed = false) => {
+    message.className = failed ? "message failed" : "message";
+    message.textContent = text;
+  };
+  const refresh = async () => {
+    const backups = await api(base);
+    list.replaceChildren();
+    if (backups.length === 0) list.append(element("p", { className: "empty", textContent: "No backups yet" }));
+    backups.forEach((backup, index) => {
+      const action = (label, work) => {
+        const button = element("button", { type: "button", className: "small", textContent: label, id: `backup-${index}-${label.toLowerCase()}` });
+        button.addEventListener("click", work);
+        return button;
+      };
+      list.append(element("div", { className: "entry", id: `backup-${index}` }, [
+        element("span", { className: "name", textContent: backup.name }),
+        element("span", { className: "muted size", textContent: size(backup.size) }),
+        action("Restore", async () => {
+          const sure = await ask(`Restore ${backup.name}? The current state is saved as a new backup first.`, null, "Restore");
+          if (!sure) return;
+          say("Restoring...");
+          try {
+            const result = await api(`${base}/${encodeURIComponent(backup.name)}/restore`, {});
+            say(`Restored ${backup.name}. The previous state is backup ${result.safety}`);
+          } catch (error) {
+            say(error.message, true);
+          }
+          await refresh();
+        }),
+        action("Delete", async () => {
+          const sure = await ask(`Delete backup ${backup.name}? This cannot be undone.`, null, "Delete");
+          if (!sure) return;
+          try {
+            await api(`${base}/${encodeURIComponent(backup.name)}`, {}, "DELETE");
+            say(`Deleted ${backup.name}`);
+          } catch (error) {
+            say(error.message, true);
+          }
+          await refresh();
+        }),
+      ]));
+    });
+  };
+  document.getElementById("backup-create").addEventListener("click", async () => {
+    say("Creating backup...");
+    try {
+      const backup = await api(base, {});
+      say(`Created backup ${backup.name}`);
+    } catch (error) {
+      say(error.message, true);
+    }
+    await refresh();
+  });
+  await refresh();
+}
+
 function tab(template) {
   document.getElementById("tab").replaceChildren(document.getElementById(template).content.cloneNode(true));
 }
@@ -460,7 +521,7 @@ async function showServer(name, view = "console", path = "") {
     link.href = target === "console" ? `#/servers/${name}` : `#/servers/${name}/${target}`;
     link.classList.toggle("active", target === view || (target === "files" && view === "edit"));
   }
-  const pages = { settings: showSettings, logs: showLogs, files: showFiles, edit: showEditor };
+  const pages = { settings: showSettings, logs: showLogs, files: showFiles, edit: showEditor, backups: showBackups };
   if (pages[view]) {
     renderActions(name, server.status);
     return pages[view](name, path);

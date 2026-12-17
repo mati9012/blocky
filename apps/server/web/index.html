@@ -69,6 +69,7 @@
     <a data-tab="settings" id="tab-settings">Settings</a>
     <a data-tab="logs" id="tab-logs">Logs</a>
     <a data-tab="files" id="tab-files">Files</a>
+    <a data-tab="backups" id="tab-backups">Backups</a>
   </nav>
   <div id="tab"></div>
 </template>
@@ -110,6 +111,21 @@
   <p class="error" id="files-error" role="alert"></p>
   <div class="card list drop" id="file-list"></div>
   <p class="muted">Drop files on the list to upload them here. Uploads are limited to 512 MB.</p>
+</template>
+
+<template id="backups-tab">
+  <div class="head">
+    <p class="muted grow">A backup zips the whole server folder. Stop the server before creating or restoring one.</p>
+    <button type="button" id="backup-create">Create backup</button>
+  </div>
+  <form class="card ask" id="ask" hidden>
+    <span id="ask-message"></span>
+    <input id="ask-input" autocomplete="off">
+    <button type="submit" id="ask-submit"></button>
+    <button type="button" class="quiet" id="ask-cancel">Cancel</button>
+  </form>
+  <p class="message" id="backups-message" role="status"></p>
+  <div class="card list" id="backup-list"></div>
 </template>
 
 <template id="editor-tab">
