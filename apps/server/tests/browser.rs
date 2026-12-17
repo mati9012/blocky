@@ -153,6 +153,22 @@ async fn administrator_runs_a_server_from_the_console_page() {
     chrome.close().await.unwrap();
 }
 
+async fn wait_for_value(page: &Page, id: &str, expected: &str) {
+    let script = format!("document.getElementById('{id}').value");
+    for _ in 0..300 {
+        let value = page
+            .evaluate(script.as_str())
+            .await
+            .unwrap()
+            .into_value::<String>();
+        if value.is_ok_and(|value| value == expected) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("#{id} never had value {expected:?}");
+}
+
 async fn wait_for_text(page: &Page, selector: &str, expected: &str) {
     let mut current = None;
     for _ in 0..300 {
@@ -299,6 +315,7 @@ async fn administrator_manages_files() {
     wait_for_text(&page, "#files-path", "Essentials").await;
     click(&page, "#entry-0 .name").await;
     wait_for_text(&page, "#editor-path", "config.yml").await;
+    wait_for_value(&page, "editor-text", "motd: hi\n").await;
     page.evaluate("document.getElementById('editor-text').value = 'motd: hello\\n'")
         .await
         .unwrap();
