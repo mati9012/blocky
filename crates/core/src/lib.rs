@@ -13,6 +13,7 @@ pub mod players;
 pub mod plugins;
 pub mod process;
 pub mod properties;
+pub mod search;
 pub mod servers;
 pub mod stats;
 pub mod supervisor;

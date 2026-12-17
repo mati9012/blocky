@@ -40,6 +40,7 @@
         <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,2 22,7.5 12,13 2,7.5" class="face-top"/><polygon points="2,7.5 12,13 12,23 2,17.5" class="face-left"/><polygon points="22,7.5 12,13 12,23 22,17.5" class="face-right"/></svg>
         <span><strong>Blocky</strong><small>Minecraft servers, made simple.</small></span>
       </a>
+      <button type="button" class="search-open" id="search-open"><i data-icon="search"></i><span>Search</span><kbd>Ctrl K</kbd></button>
       <div class="nav" id="nav"></div>
       <div class="grow"></div>
       <div class="footer">
@@ -59,6 +60,10 @@
     </nav>
     <section class="content" id="content"></section>
   </div>
+  <dialog class="card search" id="search">
+    <input id="search-input" type="search" placeholder="Search servers, plugins and files" aria-label="Search" autocomplete="off">
+    <div class="list" id="search-results"></div>
+  </dialog>
 </template>
 
 <template id="servers-view">

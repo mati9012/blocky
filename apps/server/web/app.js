@@ -27,6 +27,8 @@ const ICONS = {
   "moon": '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
   "log-out": '<path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>',
   "cpu": '<path d="M12 20v2"/><path d="M12 2v2"/><path d="M17 20v2"/><path d="M17 2v2"/><path d="M2 12h2"/><path d="M2 17h2"/><path d="M2 7h2"/><path d="M20 12h2"/><path d="M20 17h2"/><path d="M20 7h2"/><path d="M7 20v2"/><path d="M7 2v2"/><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
+  "search": '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  "file": '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/>',
   "clock": '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
 };
 
@@ -930,6 +932,60 @@ async function route() {
   }
 }
 
+const HITS = {
+  server: ["server", "Server", (hit) => `#/servers/${hit.server}`],
+  plugin: ["puzzle", "Plugin", (hit) => `#/servers/${hit.server}/plugins`],
+  folder: ["folder", "Folder", (hit) => filesLink(hit.server, hit.path)],
+  file: ["file", "File", (hit) => `#/servers/${hit.server}/edit?path=${encodeURIComponent(hit.path)}`],
+};
+
+function setUpSearch() {
+  const dialog = document.getElementById("search");
+  const input = document.getElementById("search-input");
+  const results = document.getElementById("search-results");
+  let asked = 0;
+  const open = () => {
+    if (dialog.open) return;
+    input.value = "";
+    results.replaceChildren();
+    dialog.showModal();
+  };
+  document.getElementById("search-open").addEventListener("click", open);
+  document.getElementById("search-open").querySelector("kbd").textContent = navigator.platform.startsWith("Mac") ? "⌘ K" : "Ctrl K";
+  document.onkeydown = (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      open();
+    }
+  };
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog || event.target.closest(".hit")) dialog.close();
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    const first = results.querySelector(".hit");
+    if (first) {
+      location.hash = first.getAttribute("href");
+      dialog.close();
+    }
+  });
+  input.addEventListener("input", async () => {
+    const query = input.value.trim();
+    const ask = ++asked;
+    const hits = query ? await api(`/search?q=${encodeURIComponent(query)}`) : [];
+    if (ask !== asked) return;
+    const empty = query && !hits.length ? [element("p", { className: "muted", textContent: "Nothing found" })] : [];
+    results.replaceChildren(...empty, ...hits.map((hit, index) => {
+      const [glyph, kind, link] = HITS[hit.kind];
+      return element("a", { className: "hit", id: `hit-${index}`, href: link(hit) }, [
+        icon(glyph),
+        element("span", { className: "text", textContent: hit.path || hit.server }),
+        element("small", { textContent: hit.path ? `${kind} · ${hit.server}` : kind }),
+      ]);
+    }));
+  });
+}
+
 function showApp(user) {
   show("app-view");
   document.getElementById("user-name").textContent = user;
@@ -955,6 +1011,7 @@ function showApp(user) {
     document.getElementById("bell-count").hidden = true;
   });
   document.getElementById("bell-all").addEventListener("click", close);
+  setUpSearch();
   updateBell();
   clearInterval(bellTimer);
   bellTimer = setInterval(updateBell, 5000);

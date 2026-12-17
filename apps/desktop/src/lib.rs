@@ -11,6 +11,7 @@ mod nest;
 mod players;
 mod plugins;
 mod properties;
+mod search;
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -25,8 +26,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme, Icon, Theme, ThemeMode, TitleBar};
 use gpui_kit::{
-    App, Context, Entity, FontWeight, Hsla, IntoElement, ParentElement, Render, Role, Styled,
-    Subscription, Task, TestSupportExt, Window, div, prelude::*, px, rgb,
+    App, Context, Entity, FocusHandle, FontWeight, Hsla, IntoElement, KeyBinding, ParentElement,
+    Render, Role, Styled, Subscription, Task, TestSupportExt, Window, div, prelude::*, px, rgb,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -141,6 +142,8 @@ pub struct Blocky {
     pub metrics: metrics::Metrics,
     pub roster: players::Roster,
     pub feed: activity::Feed,
+    pub finder: Option<search::Finder>,
+    focus: FocusHandle,
     home: PathBuf,
     sources: Sources,
     command: Entity<InputState>,
@@ -155,6 +158,8 @@ impl Blocky {
                 this.send_command(window, cx);
             }
         });
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         Self {
             page: Page::default(),
             copied: false,
@@ -183,6 +188,8 @@ impl Blocky {
             metrics: metrics::Metrics::new(home),
             roster: players::Roster::new(window, cx),
             feed: activity::Feed::new(home),
+            finder: None,
+            focus,
             home: home.to_path_buf(),
             sources,
             command,
@@ -312,6 +319,7 @@ pub fn init(cx: &mut App) {
             Cow::Borrowed(include_bytes!("../assets/fonts/Manrope-ExtraBold.ttf")),
         ])
         .expect("embedded Manrope font loads");
+    cx.bind_keys([KeyBinding::new(search::KEY, search::OpenSearch, None)]);
     Theme::change(ThemeMode::Dark, None, cx);
 }
 
@@ -541,6 +549,7 @@ impl Blocky {
             .border_r_1()
             .border_color(p.line)
             .child(draw::logo(p).size(px(36.)).mb(px(20.)))
+            .child(self.search_button(p, false, cx))
             .when(current.in_server(), |rail| {
                 rail.child(
                     item("nav-back", "All servers", IconName::ArrowLeft, false)
@@ -637,9 +646,16 @@ impl Render for Blocky {
             &p,
             cx,
         );
+        let search = self.search_overlay(&p, cx);
         div()
             .size_full()
             .relative()
+            .track_focus(&self.focus)
+            .on_action(
+                cx.listener(|this, _: &search::OpenSearch, window, cx| {
+                    this.open_search(window, cx)
+                }),
+            )
             .flex()
             .flex_col()
             .bg(p.bg)
@@ -648,5 +664,6 @@ impl Render for Blocky {
             .child(TitleBar::new().bg(p.bg).border_color(p.bg))
             .child(body)
             .children(menu)
+            .children(search)
     }
 }

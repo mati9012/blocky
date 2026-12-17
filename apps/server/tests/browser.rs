@@ -518,3 +518,47 @@ async fn administrator_sees_activity_and_crash_notifications() {
     );
     chrome.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn administrator_finds_plugins_and_files_with_ctrl_k() {
+    let home = home("browser-search");
+    add_server(&home, "survival");
+    let server = home.join("servers/survival/server");
+    std::fs::create_dir_all(server.join("plugins")).unwrap();
+    std::fs::write(server.join("plugins/Essentials.jar"), "jar").unwrap();
+    std::fs::write(server.join("notes.txt"), "remember the spawn").unwrap();
+    let panel = Panel::start(&home);
+    create_admin(&panel).await;
+    let mut chrome = browser(&home).await;
+    let page = chrome.new_page(panel.url.as_str()).await.unwrap();
+    fill(&page, "#login-username", "admin").await;
+    fill(&page, "#login-password", PASSWORD).await;
+    click(&page, "#login-submit").await;
+    wait_for_text(&page, "#search-open", "Search").await;
+    page.evaluate(
+        "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))",
+    )
+    .await
+    .unwrap();
+    fill(&page, "#search-input", "essen").await;
+    wait_for_text(&page, "#hit-0", "Essentials.jar").await;
+    wait_for_text(&page, "#hit-0", "Plugin · survival").await;
+    click(&page, "#hit-0").await;
+    wait_for_text(&page, "#plugin-list", "Essentials.jar").await;
+    click(&page, "#search-open").await;
+    fill(&page, "#search-input", "zzz").await;
+    wait_for_text(&page, "#search-results", "Nothing found").await;
+    page.evaluate("document.getElementById('search-input').value = ''")
+        .await
+        .unwrap();
+    fill(&page, "#search-input", "notes").await;
+    wait_for_text(&page, "#hit-0", "File · survival").await;
+    page.find_element("#search-input")
+        .await
+        .unwrap()
+        .press_key("Enter")
+        .await
+        .unwrap();
+    wait_for_text(&page, "#editor-path", "notes.txt").await;
+    chrome.close().await.unwrap();
+}

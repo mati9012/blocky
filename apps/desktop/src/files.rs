@@ -69,7 +69,7 @@ impl Blocky {
         }
     }
 
-    fn open_entry(&mut self, entry: &Entry, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_entry(&mut self, entry: &Entry, window: &mut Window, cx: &mut Context<Self>) {
         let path = self.browser_path(&entry.name);
         if entry.folder {
             self.open_files(&path);

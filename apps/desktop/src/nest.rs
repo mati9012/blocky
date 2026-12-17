@@ -244,6 +244,7 @@ fn sidebar(view: &Blocky, page: Page, p: &Palette, dark: bool, cx: &mut Context<
         .border_r_1()
         .border_color(p.line)
         .child(header)
+        .child(view.search_button(p, true, cx))
         .children(back)
         .children(identity)
         .children(pages.iter().map(|&target| {
