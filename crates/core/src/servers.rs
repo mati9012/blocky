@@ -59,6 +59,8 @@ pub enum Error {
     NotText(String),
     #[error("server {0} is already running in {1}")]
     Busy(String, String),
+    #[error("{0} is not a Minecraft player name")]
+    InvalidPlayer(String),
     #[error("{0} is not answering on port {1}")]
     NotAnswering(String, u16),
     #[error("stop server {0} first")]

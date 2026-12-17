@@ -28,7 +28,6 @@ pub struct Supervisor {
     live: HashMap<String, Live>,
     meter: Meter,
     refreshed: Option<Instant>,
-    recorded: Option<Instant>,
     pinged: Sender<Pinged>,
     pings: Receiver<Pinged>,
 }
@@ -38,6 +37,7 @@ pub struct Live {
     pub started: Instant,
     pub usage: Usage,
     pub players: Option<Players>,
+    recorded: Option<Instant>,
 }
 
 impl Supervisor {
@@ -53,7 +53,6 @@ impl Supervisor {
             live: HashMap::new(),
             meter: Meter::default(),
             refreshed: None,
-            recorded: None,
             pinged,
             pings,
         }
@@ -192,18 +191,16 @@ impl Supervisor {
     }
 
     fn refresh(&mut self) {
-        self.refreshed = Some(Instant::now());
-        let due = self.recorded.is_none_or(|at| at.elapsed() >= RECORD);
-        if due {
-            self.recorded = self.refreshed;
-        }
+        let now = Instant::now();
+        self.refreshed = Some(now);
         for (name, process) in &self.processes {
             let usage = self.meter.usage(process.pid());
             let Some(live) = self.live.get_mut(name) else {
                 continue;
             };
             live.usage = usage;
-            if due {
+            if live.recorded.is_none_or(|at| now - at >= RECORD) {
+                live.recorded = Some(now);
                 let players = live.players.as_ref().map(|players| players.online);
                 if let Err(error) = record(&self.home, name, usage, players) {
                     self.events
@@ -238,6 +235,7 @@ impl Live {
             started: Instant::now(),
             usage: Usage::default(),
             players: None,
+            recorded: None,
         }
     }
 }

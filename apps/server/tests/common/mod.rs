@@ -5,6 +5,9 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
+use serde_json::json;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
 pub fn home(test: &str) -> PathBuf {
     let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("server-{test}"));
     let _ = std::fs::remove_dir_all(&home);
@@ -154,4 +157,34 @@ pub fn fake_api() -> String {
         }
     });
     base
+}
+
+pub fn session(
+    client_cookie: &str,
+    panel: &Panel,
+    name: &str,
+) -> tokio_tungstenite::tungstenite::http::Request<()> {
+    let mut request = format!("{}/ws/servers/{name}", panel.url.replace("http", "ws"))
+        .into_client_request()
+        .unwrap();
+    request
+        .headers_mut()
+        .insert("cookie", client_cookie.parse().unwrap());
+    request
+}
+
+pub async fn login_cookie(panel: &Panel) -> String {
+    let response = reqwest::Client::new()
+        .post(panel.api("/login"))
+        .json(&json!({"username": "admin", "password": PASSWORD}))
+        .send()
+        .await
+        .unwrap();
+    response.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string()
 }

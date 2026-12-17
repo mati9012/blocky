@@ -2,10 +2,10 @@ mod common;
 
 use std::time::Duration;
 
-use common::{Panel, add_server, client, create_admin, home};
+use common::{Panel, add_server, client, create_admin, home, login_cookie, session};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
+use tokio_tungstenite::tungstenite::Message;
 
 async fn get(client: &reqwest::Client, panel: &Panel, path: &str) -> (u16, Value) {
     let response = client.get(panel.api(path)).send().await.unwrap();
@@ -25,36 +25,6 @@ async fn wait_status(client: &reqwest::Client, panel: &Panel, name: &str, status
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("{name} never became {status}");
-}
-
-fn session(
-    client_cookie: &str,
-    panel: &Panel,
-    name: &str,
-) -> tokio_tungstenite::tungstenite::http::Request<()> {
-    let mut request = format!("{}/ws/servers/{name}", panel.url.replace("http", "ws"))
-        .into_client_request()
-        .unwrap();
-    request
-        .headers_mut()
-        .insert("cookie", client_cookie.parse().unwrap());
-    request
-}
-
-async fn login_cookie(panel: &Panel) -> String {
-    let response = reqwest::Client::new()
-        .post(panel.api("/login"))
-        .json(&json!({"username": "admin", "password": common::PASSWORD}))
-        .send()
-        .await
-        .unwrap();
-    response.headers()["set-cookie"]
-        .to_str()
-        .unwrap()
-        .split(';')
-        .next()
-        .unwrap()
-        .to_string()
 }
 
 #[tokio::test]

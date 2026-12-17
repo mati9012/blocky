@@ -52,6 +52,7 @@
     <a class="button" id="new-server" href="#/create">New server</a>
   </div>
   <div class="card list" id="server-list"></div>
+  <p class="muted" id="resources"></p>
 </template>
 
 <template id="server-view">
@@ -66,6 +67,7 @@
   <p class="error" id="action-error" role="alert"></p>
   <nav class="tabs" id="server-tabs">
     <a data-tab="console" id="tab-console">Console</a>
+    <a data-tab="players" id="tab-players">Players</a>
     <a data-tab="settings" id="tab-settings">Settings</a>
     <a data-tab="logs" id="tab-logs">Logs</a>
     <a data-tab="files" id="tab-files">Files</a>
@@ -75,6 +77,18 @@
 </template>
 
 <template id="console-tab">
+  <div class="stats">
+    <div class="card stat"><span class="muted">CPU</span><strong id="stat-cpu">Offline</strong><svg id="chart-cpu" viewBox="0 0 120 32" preserveAspectRatio="none"></svg></div>
+    <div class="card stat"><span class="muted">Memory</span><strong id="stat-memory">Offline</strong><svg id="chart-memory" viewBox="0 0 120 32" preserveAspectRatio="none"></svg></div>
+    <div class="card stat"><span class="muted">Players</span><strong id="stat-players">Offline</strong><svg id="chart-players" viewBox="0 0 120 32" preserveAspectRatio="none"></svg></div>
+    <div class="card stat"><span class="muted">Uptime</span><strong id="stat-uptime">Offline</strong>
+      <div class="ranges" id="ranges">
+        <button type="button" class="small" data-hours="1">1h</button>
+        <button type="button" class="small" data-hours="24">24h</button>
+        <button type="button" class="small" data-hours="168">7d</button>
+      </div>
+    </div>
+  </div>
   <div class="card console">
     <div class="log" id="console-log"></div>
     <form class="command" id="console-form">
@@ -111,6 +125,22 @@
   <p class="error" id="files-error" role="alert"></p>
   <div class="card list drop" id="file-list"></div>
   <p class="muted">Drop files on the list to upload them here. Uploads are limited to 512 MB.</p>
+</template>
+
+<template id="players-tab">
+  <p class="message" id="players-message" role="status"></p>
+  <div class="card section">
+    <h2 id="players-heading">Online</h2>
+    <div class="list" id="player-list"></div>
+  </div>
+  <div class="card section">
+    <h2>Whitelist</h2>
+    <form class="command" id="whitelist-form">
+      <input id="whitelist-input" placeholder="Player name" autocomplete="off" maxlength="16">
+      <button type="submit" id="whitelist-add">Add</button>
+    </form>
+    <div class="list" id="whitelist-list"></div>
+  </div>
 </template>
 
 <template id="backups-tab">

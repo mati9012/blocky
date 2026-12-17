@@ -8,6 +8,7 @@ pub mod db;
 pub mod files;
 pub mod java;
 pub mod logs;
+pub mod players;
 pub mod process;
 pub mod properties;
 pub mod servers;

@@ -106,6 +106,110 @@ async function showServers() {
   if (servers.some((server) => server.status === "creating")) {
     refresh = setTimeout(route, 1000);
   }
+  const summary = document.getElementById("resources");
+  const resources = await api("/resources");
+  summary.textContent =
+    `Free memory: ${gigabytes(resources.free_memory_mb)} of ${gigabytes(resources.total_memory_mb)} · Free disk: ${gigabytes(resources.free_disk_mb)} of ${gigabytes(resources.total_disk_mb)}`;
+}
+
+function gigabytes(megabytes) {
+  return `${(megabytes / 1024).toFixed(1)} GB`;
+}
+
+function duration(seconds) {
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+  return `${Math.floor(seconds / 86400)}d ${Math.floor((seconds % 86400) / 3600)}h`;
+}
+
+function chart(svg, values) {
+  const top = Math.max(1, ...values);
+  const points = values.map((value, index) =>
+    `${values.length === 1 ? 60 : (index / (values.length - 1)) * 120},${31 - (value / top) * 30}`);
+  svg.replaceChildren();
+  if (points.length) {
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    line.setAttribute("points", points.join(" "));
+    svg.append(line);
+  }
+}
+
+let statsHours = 1;
+
+async function showStats(name) {
+  const shown = document.getElementById("stat-cpu");
+  if (!shown) return;
+  const stats = await api(`/servers/${name}/stats?hours=${statsHours}`);
+  if (!shown.isConnected) return;
+  const live = stats.live;
+  const players = live?.players;
+  shown.textContent = live ? `${live.cpu.toFixed(1)}%` : "Offline";
+  document.getElementById("stat-memory").textContent = live ? `${live.memory_mb} MB` : "Offline";
+  document.getElementById("stat-players").textContent = live ? (players ? `${players.online} / ${players.max}` : "Not answering") : "Offline";
+  document.getElementById("stat-uptime").textContent = live ? duration(live.uptime) : "Offline";
+  chart(document.getElementById("chart-cpu"), stats.history.map((sample) => sample.cpu));
+  chart(document.getElementById("chart-memory"), stats.history.map((sample) => sample.memory_mb));
+  chart(document.getElementById("chart-players"), stats.history.map((sample) => sample.players ?? 0));
+  for (const button of document.querySelectorAll("#ranges button")) {
+    button.classList.toggle("active", Number(button.dataset.hours) === statsHours);
+  }
+  refresh = setTimeout(() => showStats(name), 2000);
+}
+
+async function showPlayers(name) {
+  tab("players-tab");
+  const message = document.getElementById("players-message");
+  const say = (text, failed = false) => {
+    message.className = failed ? "message failed" : "message";
+    message.textContent = text;
+  };
+  const send = async (player, action) => {
+    try {
+      say((await api(`/servers/${name}/players/${encodeURIComponent(player)}/${action}`, {})).message);
+    } catch (error) {
+      say(error.message, true);
+    }
+    clearTimeout(refresh);
+    refresh = setTimeout(load, 1000);
+  };
+  const button = (label, id, work) => {
+    const node = element("button", { type: "button", className: "small", textContent: label, id });
+    node.addEventListener("click", work);
+    return node;
+  };
+  const load = async () => {
+    const state = await api(`/servers/${name}/players`);
+    const list = document.getElementById("player-list");
+    if (!list) return;
+    const online = state.players;
+    document.getElementById("players-heading").textContent = online ? `Online ${online.online} / ${online.max}` : "Online";
+    const empty = !state.running ? "Start the server to see who is online" : online ? "Nobody is online" : "The server is not answering yet";
+    list.replaceChildren(...(online?.names.length ? [] : [element("p", { className: "empty", textContent: empty })]));
+    (online?.names ?? []).forEach((player, index) => {
+      list.append(element("div", { className: "entry", id: `player-${index}` }, [
+        element("span", { className: "name", textContent: player }),
+        ...["kick", "ban", "op", "deop"].map((action) =>
+          button(action[0].toUpperCase() + action.slice(1), `player-${index}-${action}`, () => send(player, action))),
+      ]));
+    });
+    const whitelist = document.getElementById("whitelist-list");
+    whitelist.replaceChildren(...(state.whitelist.length ? [] : [element("p", { className: "empty", textContent: "Nobody is whitelisted" })]));
+    state.whitelist.forEach((player, index) => {
+      whitelist.append(element("div", { className: "entry", id: `whitelisted-${index}` }, [
+        element("span", { className: "name", textContent: player }),
+        button("Remove", `whitelisted-${index}-remove`, () => send(player, "whitelist-remove")),
+      ]));
+    });
+    refresh = setTimeout(load, 2000);
+  };
+  document.getElementById("whitelist-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const input = document.getElementById("whitelist-input");
+    if (input.value.trim()) send(input.value.trim(), "whitelist-add");
+    input.value = "";
+  });
+  await load();
 }
 
 async function loadVersions() {
@@ -521,13 +625,21 @@ async function showServer(name, view = "console", path = "") {
     link.href = target === "console" ? `#/servers/${name}` : `#/servers/${name}/${target}`;
     link.classList.toggle("active", target === view || (target === "files" && view === "edit"));
   }
-  const pages = { settings: showSettings, logs: showLogs, files: showFiles, edit: showEditor, backups: showBackups };
+  const pages = { settings: showSettings, logs: showLogs, files: showFiles, edit: showEditor, backups: showBackups, players: showPlayers };
   if (pages[view]) {
     renderActions(name, server.status);
     return pages[view](name, path);
   }
   tab("console-tab");
   renderActions(name, server.status);
+  for (const button of document.querySelectorAll("#ranges button")) {
+    button.addEventListener("click", () => {
+      statsHours = Number(button.dataset.hours);
+      clearTimeout(refresh);
+      showStats(name);
+    });
+  }
+  showStats(name);
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   socket = new WebSocket(`${scheme}://${location.host}/ws/servers/${name}`);
   socket.addEventListener("message", (event) => {

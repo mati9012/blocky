@@ -9,7 +9,7 @@ use sysinfo::{Disks, Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 use crate::servers::{Error, load};
 
-pub const REFRESH: Duration = Duration::from_secs(5);
+pub const REFRESH: Duration = Duration::from_secs(2);
 pub const RECORD: Duration = Duration::from_secs(60);
 const KEEP_SECONDS: i64 = 7 * 24 * 60 * 60;
 const PING_TIMEOUT: Duration = Duration::from_millis(500);

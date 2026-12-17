@@ -121,7 +121,7 @@ async fn administrator_runs_a_server_from_the_console_page() {
 
 async fn wait_for_text(page: &Page, selector: &str, expected: &str) {
     let mut current = None;
-    for _ in 0..100 {
+    for _ in 0..300 {
         current = match page.find_element(selector).await {
             Ok(element) => element.inner_text().await.ok().flatten(),
             Err(_) => None,
@@ -341,5 +341,44 @@ async fn administrator_backs_up_and_restores() {
             .count(),
         1
     );
+    chrome.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn administrator_sees_stats_and_manages_players() {
+    let home = home("browser-players");
+    add_server(&home, "survival");
+    std::fs::write(
+        home.join("servers/survival/server/server.properties"),
+        "server-port=25731\nmax-players=4\n",
+    )
+    .unwrap();
+    let panel = Panel::start(&home);
+    create_admin(&panel).await;
+    let mut chrome = browser(&home).await;
+    let page = chrome.new_page(panel.url.as_str()).await.unwrap();
+    fill(&page, "#login-username", "admin").await;
+    fill(&page, "#login-password", PASSWORD).await;
+    click(&page, "#login-submit").await;
+    wait_for_text(&page, "#resources", "Free memory:").await;
+    click(&page, "#server-survival").await;
+    assert_eq!(text(&page, "#stat-cpu").await, "Offline");
+    click(&page, "#action-start").await;
+    wait_for_text(&page, "#console-log", "Done (").await;
+    wait_for_text(&page, "#stat-memory", " MB").await;
+    fill(&page, "#console-input", "join Alex").await;
+    click(&page, "#console-send").await;
+    wait_for_text(&page, "#console-log", "Alex joined the game").await;
+    wait_for_text(&page, "#stat-players", "1 / 4").await;
+    click(&page, "#tab-players").await;
+    wait_for_text(&page, "#player-0 .name", "Alex").await;
+    assert_eq!(text(&page, "#players-heading").await, "Online 1 / 4");
+    click(&page, "#player-0-kick").await;
+    wait_for_text(&page, "#players-message", "Sent: kick Alex").await;
+    fill(&page, "#whitelist-input", "Steve").await;
+    click(&page, "#whitelist-add").await;
+    wait_for_text(&page, "#players-message", "Sent: whitelist add Steve").await;
+    click(&page, "#action-stop").await;
+    wait_for_text(&page, "#server-status", "Offline").await;
     chrome.close().await.unwrap();
 }

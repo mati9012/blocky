@@ -4,6 +4,7 @@ mod create;
 mod files;
 mod servers;
 mod settings;
+mod stats;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -165,6 +166,7 @@ fn router(app: Shared) -> Router {
         .merge(settings::routes())
         .merge(files::routes())
         .merge(backups::routes())
+        .merge(stats::routes())
         .layer(middleware::from_fn(same_origin))
         .with_state(app)
 }
