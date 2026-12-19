@@ -150,3 +150,39 @@ fn running_server_is_not_backed_up_or_restored() {
 fn regex_escape(text: &str) -> String {
     text.replace('.', r"\.").replace('-', r"\-")
 }
+
+#[test]
+fn sets_shows_and_turns_off_automatic_backups() {
+    let home = home("auto");
+    backups(&home, &["auto"])
+        .assert()
+        .success()
+        .stdout("Automatic backups are off\n");
+    backups(&home, &["auto", "--every", "6", "--keep", "10"])
+        .assert()
+        .success()
+        .stdout("Automatic backups every 6 h while survival runs, keeping the newest 10\n");
+    backups(&home, &["auto"])
+        .assert()
+        .success()
+        .stdout(contains("every 6 h"));
+    backups(&home, &["auto", "--every", "2", "--keep", "10"])
+        .assert()
+        .failure()
+        .stderr("error: back up every 1, 3, 6, 12 or 24 hours and keep at least 1 backup\n");
+    backups(&home, &["auto", "--every", "6"]).assert().failure();
+    backups(&home, &["auto", "--off"])
+        .assert()
+        .success()
+        .stdout("Automatic backups are off\n");
+    std::fs::create_dir_all(home.join("backups/survival")).unwrap();
+    std::fs::write(
+        home.join("backups/survival/2020-01-01_00-00-00-auto.zip"),
+        "z",
+    )
+    .unwrap();
+    backups(&home, &[])
+        .assert()
+        .success()
+        .stdout("2020-01-01_00-00-00-auto.zip\t1\tautomatic\n");
+}

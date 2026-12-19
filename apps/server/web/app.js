@@ -829,6 +829,7 @@ async function showBackups(name) {
       };
       list.append(element("div", { className: "entry", id: `backup-${index}` }, [
         element("span", { className: "name", textContent: backup.name }),
+        element("span", { className: "muted", textContent: backup.automatic ? "Automatic" : "" }),
         element("span", { className: "muted size", textContent: size(backup.size) }),
         action("Restore", async () => {
           const sure = await ask(`Restore ${backup.name}? The current state is saved as a new backup first.`, null, "Restore");
@@ -856,6 +857,21 @@ async function showBackups(name) {
       ]));
     });
   };
+  const every = document.getElementById("auto-every");
+  const keep = document.getElementById("auto-keep");
+  const schedule = await api(`/servers/${name}/backup-schedule`);
+  every.value = schedule ? String(schedule.every_hours) : "";
+  if (schedule) keep.value = schedule.keep;
+  document.getElementById("auto-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const chosen = every.value ? { every_hours: Number(every.value), keep: Number(keep.value) } : null;
+    try {
+      await api(`/servers/${name}/backup-schedule`, chosen, "PUT");
+      say(chosen ? `Automatic backups every ${chosen.every_hours} h, keeping ${chosen.keep}` : "Automatic backups off");
+    } catch (error) {
+      say(error.message, true);
+    }
+  });
   document.getElementById("backup-create").addEventListener("click", async () => {
     say("Creating backup...");
     try {

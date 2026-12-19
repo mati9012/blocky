@@ -131,3 +131,43 @@ fn running_server_is_not_backed_up(cx: &mut TestAppContext) {
     );
     assert!(!shown(cx, window, "backup-0"));
 }
+
+#[gpui_kit::test]
+fn sets_automatic_backups(cx: &mut TestAppContext) {
+    let home = home("auto");
+    let window = open(cx, &home);
+    let schedule = |home: &Path| blocky_core::backups::schedule(home, "survival").unwrap();
+    assert_eq!(schedule(&home), None);
+    assert_eq!(label(cx, window, "auto-keep"), "10");
+    click(cx, window, "auto-every-6");
+    assert_eq!(
+        label(cx, window, "backups-message"),
+        "Automatic backups every 6 h, keeping 10"
+    );
+    click(cx, window, "auto-keep-less");
+    assert_eq!(label(cx, window, "auto-keep"), "9");
+    let every_six = blocky_core::backups::Schedule {
+        every_hours: 6,
+        keep: 9,
+    };
+    assert_eq!(schedule(&home), Some(every_six));
+    click(cx, window, "auto-every-off");
+    assert_eq!(
+        label(cx, window, "backups-message"),
+        "Automatic backups off"
+    );
+    assert_eq!(schedule(&home), None);
+    click(cx, window, "auto-keep-more");
+    assert_eq!(label(cx, window, "auto-keep"), "10");
+    assert_eq!(schedule(&home), None);
+
+    std::fs::create_dir_all(home.join("backups/survival")).unwrap();
+    std::fs::write(
+        home.join("backups/survival/2020-01-01_00-00-00-auto.zip"),
+        "z",
+    )
+    .unwrap();
+    click(cx, window, "nav-overview");
+    click(cx, window, "nav-backups");
+    assert_eq!(label(cx, window, "backup-auto-0"), "Automatic");
+}

@@ -60,7 +60,7 @@ button.danger { color: var(--bg); background: var(--warn); }
 .row-form { display: flex; flex-wrap: wrap; gap: 8px; }
 .row-form input { flex: 1 1 160px; }
 .entry select { width: auto; }
-:root[data-role="viewer"] :is(#server-actions, [id^="power-"], #hero-settings, #console-form, #whitelist-form, #plugin-upload, #backup-create, .entry button.small),
+:root[data-role="viewer"] :is(#server-actions, [id^="power-"], #hero-settings, #console-form, #whitelist-form, #plugin-upload, #backup-create, #auto-save, .entry button.small),
 :root:not([data-role="admin"]) :is(#new-server, .danger) { display: none !important; }
 button.ghost, button.quiet, a.button.quiet { color: var(--text); background: var(--track); border: 1px solid var(--line); opacity: 1; }
 button.ghost:hover, button.quiet:hover, a.button.quiet:hover { border-color: var(--strong); }

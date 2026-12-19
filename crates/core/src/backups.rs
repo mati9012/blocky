@@ -1,6 +1,7 @@
 use crate::activity::{Kind, record};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use crate::ServerStatus;
 use crate::servers::{Error, load};
@@ -9,7 +10,17 @@ use crate::servers::{Error, load};
 pub struct Backup {
     pub name: String,
     pub size: u64,
+    pub automatic: bool,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Schedule {
+    pub every_hours: u32,
+    pub keep: u32,
+}
+
+pub const EVERY_HOURS: [u32; 5] = [1, 3, 6, 12, 24];
+const AUTOMATIC: &str = "-auto";
 
 pub fn list(home: &Path, server: &str) -> Result<Vec<Backup>, Error> {
     load(home, server)?;
@@ -25,6 +36,7 @@ pub fn list(home: &Path, server: &str) -> Result<Vec<Backup>, Error> {
         };
         if name.ends_with(".zip") && entry.file_type()?.is_file() {
             backups.push(Backup {
+                automatic: name.contains(AUTOMATIC),
                 name,
                 size: entry.metadata()?.len(),
             });
@@ -62,9 +74,73 @@ pub fn create(home: &Path, server: &str) -> Result<Backup, Error> {
 
 fn archive(home: &Path, server: &str) -> Result<Backup, Error> {
     let source = stopped(home, server)?;
+    write(home, server, &source, "")
+}
+
+pub fn schedule(home: &Path, server: &str) -> Result<Option<Schedule>, Error> {
+    load(home, server)?;
+    crate::db::schedule(home, server)
+}
+
+pub fn set_schedule(home: &Path, server: &str, schedule: Option<Schedule>) -> Result<(), Error> {
+    load(home, server)?;
+    if schedule
+        .is_some_and(|schedule| !EVERY_HOURS.contains(&schedule.every_hours) || schedule.keep == 0)
+    {
+        return Err(Error::InvalidSchedule);
+    }
+    crate::db::set_schedule(home, server, schedule)?;
+    let done = match schedule {
+        Some(Schedule { every_hours, keep }) => {
+            format!("Automatic backups every {every_hours} h, keeping {keep}")
+        }
+        None => "Automatic backups off".to_string(),
+    };
+    record(home, server, Kind::Backup, done);
+    Ok(())
+}
+
+pub(crate) fn due(home: &Path, server: &str) -> Result<bool, Error> {
+    let Some(schedule) = crate::db::schedule(home, server)? else {
+        return Ok(false);
+    };
+    let newest = match list(home, server)?
+        .into_iter()
+        .find(|backup| backup.automatic)
+    {
+        Some(backup) => Some(
+            folder(home, server)
+                .join(backup.name)
+                .metadata()?
+                .modified()?,
+        ),
+        None => None,
+    };
+    let every = Duration::from_secs(u64::from(schedule.every_hours) * 3600);
+    Ok(newest.is_none_or(|at| SystemTime::now().duration_since(at).unwrap_or_default() >= every))
+}
+
+pub(crate) fn snapshot(home: &Path, server: &str) -> Result<Backup, Error> {
+    let written = load(home, server)
+        .and_then(|found| write(home, server, &found.directory.join("server"), AUTOMATIC));
+    let backup = noted(home, server, written, |backup| {
+        format!("Created automatic backup {}", backup.name)
+    })?;
+    if let Some(schedule) = crate::db::schedule(home, server)? {
+        let automatic = list(home, server)?
+            .into_iter()
+            .filter(|backup| backup.automatic);
+        for old in automatic.skip(schedule.keep as usize) {
+            std::fs::remove_file(folder(home, server).join(old.name))?;
+        }
+    }
+    Ok(backup)
+}
+
+fn write(home: &Path, server: &str, source: &Path, suffix: &str) -> Result<Backup, Error> {
     let folder = folder(home, server);
     std::fs::create_dir_all(&folder)?;
-    let stamp = stamp(crate::db::now());
+    let stamp = format!("{}{suffix}", stamp(crate::db::now()));
     let mut name = format!("{stamp}.zip");
     let mut copy = 1;
     while folder.join(&name).exists() {
@@ -74,14 +150,18 @@ fn archive(home: &Path, server: &str) -> Result<Backup, Error> {
     let partial = folder.join(format!("{name}.part"));
     let written = std::fs::File::create(&partial)
         .map_err(Error::from)
-        .and_then(|file| zip_folder(&source, std::io::BufWriter::new(file)).map_err(Error::from));
+        .and_then(|file| zip_folder(source, std::io::BufWriter::new(file)).map_err(Error::from));
     if let Err(error) = written {
         let _ = std::fs::remove_file(&partial);
         return Err(error);
     }
     std::fs::rename(&partial, folder.join(&name))?;
     let size = folder.join(&name).metadata()?.len();
-    Ok(Backup { name, size })
+    Ok(Backup {
+        automatic: !suffix.is_empty(),
+        name,
+        size,
+    })
 }
 
 pub fn restore(home: &Path, server: &str, backup: &str) -> Result<Backup, Error> {

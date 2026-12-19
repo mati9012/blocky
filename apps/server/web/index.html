@@ -268,6 +268,22 @@
     <p class="muted grow">A backup zips the whole server folder. Stop the server before creating or restoring one.</p>
     <button type="button" id="backup-create">Create backup</button>
   </div>
+  <form class="card section" id="auto-form">
+    <h2>Automatic backups</h2>
+    <p class="muted">Backs up the running server without stopping it and deletes the oldest automatic backups. Manual backups stay.</p>
+    <div class="row-form">
+      <select id="auto-every" aria-label="Back up every">
+        <option value="">Off</option>
+        <option value="1">Every hour</option>
+        <option value="3">Every 3 hours</option>
+        <option value="6">Every 6 hours</option>
+        <option value="12">Every 12 hours</option>
+        <option value="24">Every 24 hours</option>
+      </select>
+      <input id="auto-keep" type="number" min="1" value="10" aria-label="Automatic backups to keep">
+      <button type="submit" id="auto-save">Save</button>
+    </div>
+  </form>
   <form class="card ask" id="ask" hidden>
     <span id="ask-message"></span>
     <input id="ask-input" autocomplete="off">

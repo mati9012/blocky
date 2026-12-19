@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use blocky_core::backups::Schedule;
 use blocky_core::files::{self, Transfer};
 use blocky_core::servers::{self, GameSettings, MOJANG_API, NewServer, PAPER_API, Sources};
 use blocky_core::{ServerStatus, ServerType};
@@ -222,6 +223,21 @@ enum BackupAction {
         backup: String,
         #[arg(long, help = "Do not ask for confirmation")]
         yes: bool,
+    },
+    #[command(
+        about = "Show automatic backups, or back up the running server every few hours and keep the newest"
+    )]
+    Auto {
+        #[arg(
+            long,
+            requires = "keep",
+            help = "Hours between backups: 1, 3, 6, 12 or 24"
+        )]
+        every: Option<u32>,
+        #[arg(long, requires = "every", help = "Automatic backups to keep")]
+        keep: Option<u32>,
+        #[arg(long, conflicts_with_all = ["every", "keep"], help = "Turn automatic backups off")]
+        off: bool,
     },
     #[command(about = "Delete a backup")]
     Rm {
@@ -587,7 +603,8 @@ fn backups_command(
                 println!("No backups yet");
             }
             for backup in list {
-                println!("{}\t{}", backup.name, backup.size);
+                let kind = if backup.automatic { "\tautomatic" } else { "" };
+                println!("{}\t{}{kind}", backup.name, backup.size);
             }
         }
         Some(BackupAction::Create) => {
@@ -603,6 +620,19 @@ fn backups_command(
             let safety = backups::restore(home, name, &backup)?;
             println!("Saved the current state as backup {}", safety.name);
             println!("Restored {name} from {backup}");
+        }
+        Some(BackupAction::Auto { every, keep, off }) => {
+            if let (Some(every_hours), Some(keep)) = (every, keep) {
+                backups::set_schedule(home, name, Some(Schedule { every_hours, keep }))?;
+            } else if off {
+                backups::set_schedule(home, name, None)?;
+            }
+            match backups::schedule(home, name)? {
+                Some(Schedule { every_hours, keep }) => println!(
+                    "Automatic backups every {every_hours} h while {name} runs, keeping the newest {keep}"
+                ),
+                None => println!("Automatic backups are off"),
+            }
         }
         Some(BackupAction::Rm { backup, yes }) => {
             if !yes && !confirm(&format!("Delete backup {backup}?"))? {

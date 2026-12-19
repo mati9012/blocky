@@ -2,7 +2,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use blocky_core::backups::{self, Backup};
+use blocky_core::backups::{self, Backup, Schedule};
 use blocky_core::servers::Error;
 use serde_json::{Value, json};
 
@@ -20,19 +20,24 @@ pub fn routes() -> Router<Shared> {
             "/api/v1/servers/{name}/backups/{backup}/restore",
             post(restore),
         )
+        .route(
+            "/api/v1/servers/{name}/backup-schedule",
+            get(schedule).put(set_schedule),
+        )
 }
 
 fn refused(error: Error) -> Failure {
     let status = match error {
         Error::NotFound(_) | Error::BackupNotFound(..) => StatusCode::NOT_FOUND,
         Error::Running(_) => StatusCode::CONFLICT,
+        Error::InvalidSchedule => StatusCode::BAD_REQUEST,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
     fail(status, &error.to_string())
 }
 
 fn shown(backup: &Backup) -> Value {
-    json!({ "name": backup.name, "size": backup.size })
+    json!({ "name": backup.name, "size": backup.size, "automatic": backup.automatic })
 }
 
 async fn blocking<T: Send + 'static>(
@@ -80,4 +85,22 @@ async fn remove(
 ) -> Result<Json<Value>, Failure> {
     backups::remove(&app.home, &name, &backup).map_err(refused)?;
     Ok(Json(json!({ "name": backup })))
+}
+
+async fn schedule(
+    _: User,
+    State(app): State<Shared>,
+    Path(name): Path<String>,
+) -> Result<Json<Option<Schedule>>, Failure> {
+    Ok(Json(backups::schedule(&app.home, &name).map_err(refused)?))
+}
+
+async fn set_schedule(
+    _: Operator,
+    State(app): State<Shared>,
+    Path(name): Path<String>,
+    Json(schedule): Json<Option<Schedule>>,
+) -> Result<Json<Option<Schedule>>, Failure> {
+    backups::set_schedule(&app.home, &name, schedule).map_err(refused)?;
+    Ok(Json(schedule))
 }

@@ -43,6 +43,9 @@ fn main() -> ExitCode {
                     return ExitCode::SUCCESS;
                 }
             }
+            "save-all flush" => {
+                println!("Saving the game (this may take a moment!)\nSaved the game")
+            }
             "freeze" => frozen = true,
             "crash" => return ExitCode::from(3),
             command => println!("command: {command}"),

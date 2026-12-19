@@ -1,4 +1,4 @@
-use blocky_core::backups::{self, Backup};
+use blocky_core::backups::{self, Backup, EVERY_HOURS, Schedule};
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, Context, FontWeight, IntoElement, ParentElement, PromptLevel, SharedString, Styled,
@@ -14,6 +14,8 @@ pub struct Shelf {
     pub list: Vec<Backup>,
     pub message: Option<(SharedString, bool)>,
     pub busy: bool,
+    pub schedule: Option<Schedule>,
+    pub keep: u32,
 }
 
 enum Job {
@@ -32,12 +34,44 @@ impl Blocky {
             Ok(list) => (list, None),
             Err(error) => (Vec::new(), Some((error.to_string().into(), false))),
         };
+        let schedule = backups::schedule(&self.home, &server).ok().flatten();
         self.shelf = Some(Shelf {
             server,
             list,
             message,
             busy: false,
+            keep: schedule.map_or(10, |schedule| schedule.keep),
+            schedule,
         });
+    }
+
+    fn set_auto(&mut self, every: Option<u32>, keep: u32, cx: &mut Context<Self>) {
+        let Some(shelf) = self.shelf.as_mut() else {
+            return;
+        };
+        shelf.keep = keep.max(1);
+        let schedule = every.map(|every_hours| Schedule {
+            every_hours,
+            keep: shelf.keep,
+        });
+        if schedule.is_some() || shelf.schedule.is_some() {
+            shelf.message = Some(
+                match backups::set_schedule(&self.home, &shelf.server, schedule) {
+                    Ok(()) => {
+                        shelf.schedule = schedule;
+                        let text = match schedule {
+                            Some(Schedule { every_hours, keep }) => {
+                                format!("Automatic backups every {every_hours} h, keeping {keep}")
+                            }
+                            None => "Automatic backups off".to_string(),
+                        };
+                        (text.into(), true)
+                    }
+                    Err(error) => (error.to_string().into(), false),
+                },
+            );
+        }
+        cx.notify();
     }
 
     fn ask_backup(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
@@ -127,6 +161,7 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
             .text_color(if ok { p.ok } else { p.warn })
             .child(text)
     });
+    let automatic = auto(shelf, p, cx);
     let rows = shelf.list.iter().enumerate().map(|(index, backup)| {
         let (restore, delete) = (backup.name.clone(), backup.name.clone());
         div()
@@ -145,6 +180,15 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(backup.name.clone()),
             )
+            .children(backup.automatic.then(|| {
+                div()
+                    .id(SharedString::from(format!("backup-auto-{index}")))
+                    .test_support()
+                    .aria_label("Automatic")
+                    .text_color(p.muted)
+                    .text_size(px(13.))
+                    .child("Automatic")
+            }))
             .child(
                 div()
                     .w(px(90.))
@@ -211,6 +255,7 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
                         })),
                 ),
         )
+        .child(automatic)
         .child(
             card("backup-list", "Backups", p)
                 .child(
@@ -221,6 +266,75 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
                 )
                 .children(empty)
                 .children(rows),
+        )
+        .into_any_element()
+}
+
+fn auto(shelf: &Shelf, p: &Palette, cx: &mut Context<Blocky>) -> AnyElement {
+    let every = shelf.schedule.map(|schedule| schedule.every_hours);
+    let keep = shelf.keep;
+    let choice = |id: String, text: String, hours: Option<u32>| {
+        let chosen = every == hours;
+        div()
+            .id(SharedString::from(id))
+            .role(gpui_kit::Role::Button)
+            .test_support()
+            .aria_label(text.clone())
+            .h(px(34.))
+            .px(px(12.))
+            .rounded(px(10.))
+            .flex()
+            .items_center()
+            .text_size(px(13.))
+            .cursor_pointer()
+            .border_1()
+            .border_color(p.line)
+            .when(chosen, |this| this.bg(p.accent).text_color(white()))
+            .child(text)
+            .on_click(cx.listener(move |this, _, _, cx| this.set_auto(hours, keep, cx)))
+    };
+    let choices = std::iter::once(choice("auto-every-off".into(), "Off".into(), None)).chain(
+        EVERY_HOURS.iter().map(|&hours| {
+            choice(
+                format!("auto-every-{hours}"),
+                format!("{hours} h"),
+                Some(hours),
+            )
+        }),
+    );
+    card("auto-card", "Automatic backups", p)
+        .child(
+            div()
+                .text_size(px(13.))
+                .text_color(p.muted)
+                .child("Backs up the running server without stopping it and deletes the oldest automatic backups. Manual backups stay."),
+        )
+        .child(div().flex().flex_wrap().gap(px(8.)).children(choices))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_size(px(13.))
+                .child("Keep")
+                .child(
+                    button("auto-keep-less", "Fewer", IconName::Minus, p).on_click(cx.listener(
+                        move |this, _, _, cx| this.set_auto(every, keep.saturating_sub(1), cx),
+                    )),
+                )
+                .child(
+                    div()
+                        .id("auto-keep")
+                        .test_support()
+                        .aria_label(keep.to_string())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(format!("{keep} backups")),
+                )
+                .child(
+                    button("auto-keep-more", "More", IconName::Plus, p).on_click(cx.listener(
+                        move |this, _, _, cx| this.set_auto(every, keep + 1, cx),
+                    )),
+                ),
         )
         .into_any_element()
 }

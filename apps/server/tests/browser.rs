@@ -392,6 +392,30 @@ async fn administrator_backs_up_and_restores() {
             .count(),
         1
     );
+    page.evaluate("document.getElementById('auto-every').value = '6'")
+        .await
+        .unwrap();
+    page.evaluate("document.getElementById('auto-keep').value = ''")
+        .await
+        .unwrap();
+    fill(&page, "#auto-keep", "3").await;
+    click(&page, "#auto-save").await;
+    wait_for_text(
+        &page,
+        "#backups-message",
+        "Automatic backups every 6 h, keeping 3",
+    )
+    .await;
+    std::fs::write(
+        home.join("backups/survival/2020-01-01_00-00-00-auto.zip"),
+        "z",
+    )
+    .unwrap();
+    click(&page, "#nav-console").await;
+    click(&page, "#nav-backups").await;
+    wait_for_text(&page, "#backup-1", "Automatic").await;
+    wait_for_value(&page, "auto-every", "6").await;
+    wait_for_value(&page, "auto-keep", "3").await;
     chrome.close().await.unwrap();
 }
 

@@ -8,13 +8,14 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::backups::Schedule;
 use crate::servers::Error;
 use crate::{MinecraftServer, ServerId, ServerStatus};
 
 const HEARTBEAT: Duration = Duration::from_secs(5);
 const STALE_SECONDS: i64 = 15;
 
-const MIGRATIONS: [&str; 5] = [
+const MIGRATIONS: [&str; 6] = [
     "CREATE TABLE servers (
     name TEXT PRIMARY KEY,
     version TEXT NOT NULL,
@@ -55,6 +56,8 @@ CREATE INDEX samples_by_server ON samples (server, at)",
 );
 CREATE INDEX activity_by_server ON activity (server, id)",
     "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'",
+    "ALTER TABLE servers ADD COLUMN backup_every_hours INTEGER;
+ALTER TABLE servers ADD COLUMN backup_keep INTEGER",
 ];
 
 pub fn open(home: &Path) -> Result<Connection, Error> {
@@ -175,6 +178,36 @@ pub(crate) fn forget(home: &Path, name: &str) -> Result<(), Error> {
     transaction.execute("DELETE FROM activity WHERE server = ?1", [name])?;
     transaction.execute("DELETE FROM servers WHERE name = ?1", [name])?;
     transaction.commit()?;
+    Ok(())
+}
+
+pub(crate) fn schedule(home: &Path, name: &str) -> Result<Option<Schedule>, Error> {
+    let found: Option<(Option<u32>, Option<u32>)> = open(home)?
+        .query_row(
+            "SELECT backup_every_hours, backup_keep FROM servers WHERE name = ?1",
+            [name],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    Ok(match found {
+        Some((Some(every_hours), Some(keep))) => Some(Schedule { every_hours, keep }),
+        _ => None,
+    })
+}
+
+pub(crate) fn set_schedule(
+    home: &Path,
+    name: &str,
+    schedule: Option<Schedule>,
+) -> Result<(), Error> {
+    open(home)?.execute(
+        "UPDATE servers SET backup_every_hours = ?1, backup_keep = ?2 WHERE name = ?3",
+        params![
+            schedule.map(|schedule| schedule.every_hours),
+            schedule.map(|schedule| schedule.keep),
+            name
+        ],
+    )?;
     Ok(())
 }
 

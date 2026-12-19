@@ -100,7 +100,7 @@ fn wait_until(cx: &mut TestAppContext, mut done: impl FnMut(&mut TestAppContext)
         if done(cx) {
             return;
         }
-        std::thread::sleep(Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(20));
     }
     panic!("condition not reached");
 }
@@ -286,4 +286,39 @@ fn server_running_in_another_app_is_not_started_twice(cx: &mut TestAppContext) {
         "! server survival is already running in blocky (pid 1)"
     ));
     assert_eq!(label(cx, window, "start-0"), "Start");
+}
+
+#[gpui_kit::test]
+fn backs_up_a_running_server_automatically(cx: &mut TestAppContext) {
+    let home = home("auto", &["survival"]);
+    std::fs::write(
+        home.join("servers/survival/server/server.properties"),
+        "server-port=25771\n",
+    )
+    .unwrap();
+    let (window, view) = open(cx, &home);
+    let schedule = blocky_core::backups::Schedule {
+        every_hours: 24,
+        keep: 1,
+    };
+    blocky_core::backups::set_schedule(&home, "survival", Some(schedule)).unwrap();
+    click(cx, window, "start-0");
+    wait_until(cx, |cx| log_has(cx, &view, "command: save-on"));
+    let lines: Vec<String> =
+        cx.read(|cx| view.read(cx).supervisor.log("survival").cloned().collect());
+    let at = |text: &str| {
+        lines
+            .iter()
+            .position(|line| line.contains(text))
+            .unwrap_or_else(|| panic!("{text} missing in {lines:?}"))
+    };
+    assert!(at("> save-off") < at("> save-all flush"));
+    assert!(at("> save-all flush") < at("Saved the game"));
+    assert!(at("Saved the game") < at("Created automatic backup"));
+    assert!(at("Created automatic backup") < at("> save-on"));
+    let list = blocky_core::backups::list(&home, "survival").unwrap();
+    assert_eq!(list.len(), 1);
+    assert!(list[0].automatic);
+    click(cx, window, "start-0");
+    wait_until(cx, |cx| status(cx, &view) == ServerStatus::Stopped);
 }

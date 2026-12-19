@@ -71,6 +71,8 @@ pub enum Error {
     NotAnswering(String, u16),
     #[error("stop server {0} first")]
     Running(String),
+    #[error("back up every 1, 3, 6, 12 or 24 hours and keep at least 1 backup")]
+    InvalidSchedule,
     #[error("server {0} has no backup {1}")]
     BackupNotFound(String, String),
     #[error(transparent)]

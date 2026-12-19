@@ -18,6 +18,8 @@ pub enum Event {
 
 type Pinged = (String, Option<Players>);
 
+const SAVE_PATIENCE: Duration = Duration::from_secs(60);
+
 pub struct Supervisor {
     home: PathBuf,
     pub java: PathBuf,
@@ -30,6 +32,8 @@ pub struct Supervisor {
     refreshed: Option<Instant>,
     pinged: Sender<Pinged>,
     pings: Receiver<Pinged>,
+    backed_up: Sender<(String, String)>,
+    backups: Receiver<(String, String)>,
 }
 
 #[derive(Debug, Clone)]
@@ -38,11 +42,20 @@ pub struct Live {
     pub usage: Usage,
     pub players: Option<Players>,
     recorded: Option<Instant>,
+    saving: Saving,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Saving {
+    Idle,
+    Flushing(Instant),
+    Zipping,
 }
 
 impl Supervisor {
     pub fn new(home: &Path, java: PathBuf) -> Self {
         let (pinged, pings) = channel();
+        let (backed_up, backups) = channel();
         Self {
             home: home.to_path_buf(),
             java,
@@ -55,6 +68,8 @@ impl Supervisor {
             refreshed: None,
             pinged,
             pings,
+            backed_up,
+            backups,
         }
     }
 
@@ -164,6 +179,9 @@ impl Supervisor {
         }
         for (name, lines, before, status, exited) in updates {
             for line in lines {
+                if line.contains("Saved the game") {
+                    self.saved(&name);
+                }
                 self.note(&name, line);
             }
             if status != before || exited {
@@ -190,8 +208,16 @@ impl Supervisor {
                 live.players = players;
             }
         }
+        while let Ok((name, line)) = self.backups.try_recv() {
+            self.note(&name, line);
+            if let Some(live) = self.live.get_mut(&name) {
+                live.saving = Saving::Idle;
+                self.send(&name, "save-on");
+            }
+        }
         if self.refreshed.is_none_or(|at| at.elapsed() >= REFRESH) {
             self.refresh();
+            self.back_up();
         }
         std::mem::take(&mut self.events)
     }
@@ -222,6 +248,56 @@ impl Supervisor {
         }
     }
 
+    fn back_up(&mut self) {
+        let (mut due, mut late) = (Vec::new(), Vec::new());
+        for (name, live) in &mut self.live {
+            let running = self.processes.get(name).map(ServerProcess::status);
+            match live.saving {
+                Saving::Idle
+                    if running == Some(ServerStatus::Running)
+                        && crate::backups::due(&self.home, name).unwrap_or(false) =>
+                {
+                    live.saving = Saving::Flushing(Instant::now());
+                    due.push(name.clone());
+                }
+                Saving::Flushing(at) if at.elapsed() >= SAVE_PATIENCE => {
+                    live.saving = Saving::Idle;
+                    late.push(name.clone());
+                }
+                _ => {}
+            }
+        }
+        for name in due {
+            self.send(&name, "save-off");
+            self.send(&name, "save-all flush");
+        }
+        for name in late {
+            self.send(&name, "save-on");
+            self.note(
+                &name,
+                "! Automatic backup skipped: the server did not save in time",
+            );
+        }
+    }
+
+    fn saved(&mut self, name: &str) {
+        let Some(live) = self.live.get_mut(name) else {
+            return;
+        };
+        if !matches!(live.saving, Saving::Flushing(_)) {
+            return;
+        }
+        live.saving = Saving::Zipping;
+        let (home, name, done) = (self.home.clone(), name.to_string(), self.backed_up.clone());
+        std::thread::spawn(move || {
+            let line = match crate::backups::snapshot(&home, &name) {
+                Ok(backup) => format!("Created automatic backup {}", backup.name),
+                Err(error) => format!("! Automatic backup failed: {error}"),
+            };
+            let _ = done.send((name, line));
+        });
+    }
+
     pub fn shut_down(&mut self, patience: Duration) {
         self.live.clear();
         let stopping: Vec<_> = self
@@ -242,6 +318,7 @@ impl Live {
             usage: Usage::default(),
             players: None,
             recorded: None,
+            saving: Saving::Idle,
         }
     }
 }
