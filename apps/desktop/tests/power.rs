@@ -6,8 +6,8 @@ use blocky_core::servers::Sources;
 use blocky_desktop::{Blocky, Look};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AppContext, Entity, ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext,
-    WindowHandle, base::Root, point, px, size,
+    AppContext, Entity, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, WindowHandle,
+    base::Root, point, px, size,
 };
 
 fn home(test: &str, names: &[&str]) -> PathBuf {
@@ -361,7 +361,7 @@ fn console_scrolls_and_follows_new_lines_only_at_the_end(cx: &mut TestAppContext
         })
         .unwrap();
     let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.simulate_event(ScrollWheelEvent {
+    visual.simulate_event(ScrollEvent {
         position: center,
         delta: ScrollDelta::Pixels(point(px(0.), px(400.))),
         ..Default::default()
