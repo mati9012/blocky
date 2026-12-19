@@ -579,3 +579,43 @@ async fn administrator_finds_plugins_and_files_with_ctrl_k() {
     wait_for_text(&page, "#editor-path", "notes.txt").await;
     chrome.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn administrator_deletes_a_server_after_typing_its_name() {
+    let home = home("browser-remove");
+    add_server(&home, "survival");
+    add_server(&home, "creative");
+    let panel = Panel::start(&home);
+    create_admin(&panel).await;
+    let mut chrome = browser(&home).await;
+    let page = chrome.new_page(panel.url.as_str()).await.unwrap();
+    fill(&page, "#login-username", "admin").await;
+    fill(&page, "#login-password", PASSWORD).await;
+    click(&page, "#login-submit").await;
+    click(&page, "#server-creative").await;
+    click(&page, "#nav-settings").await;
+    let disabled = "document.getElementById('delete-submit').disabled";
+    fill(&page, "#delete-name", "creativ").await;
+    assert!(
+        page.evaluate(disabled)
+            .await
+            .unwrap()
+            .into_value::<bool>()
+            .unwrap()
+    );
+    fill(&page, "#delete-name", "e").await;
+    assert!(
+        !page
+            .evaluate(disabled)
+            .await
+            .unwrap()
+            .into_value::<bool>()
+            .unwrap()
+    );
+    click(&page, "#delete-submit").await;
+    wait_for_text(&page, "h1", "Home").await;
+    wait_for_text(&page, "#summary-servers", "1").await;
+    assert!(page.find_element("#server-creative").await.is_err());
+    assert!(!home.join("servers/creative").exists());
+    chrome.close().await.unwrap();
+}

@@ -167,6 +167,16 @@ pub(crate) fn list(home: &Path) -> Result<Vec<MinecraftServer>, Error> {
     Ok(servers)
 }
 
+pub(crate) fn forget(home: &Path, name: &str) -> Result<(), Error> {
+    let mut db = open(home)?;
+    let transaction = db.transaction()?;
+    transaction.execute("DELETE FROM samples WHERE server = ?1", [name])?;
+    transaction.execute("DELETE FROM activity WHERE server = ?1", [name])?;
+    transaction.execute("DELETE FROM servers WHERE name = ?1", [name])?;
+    transaction.commit()?;
+    Ok(())
+}
+
 pub(crate) fn set_status(home: &Path, name: &str, status: ServerStatus) -> Result<(), Error> {
     open(home)?.execute(
         "UPDATE servers SET status = ?1 WHERE name = ?2",

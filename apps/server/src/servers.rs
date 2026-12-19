@@ -30,7 +30,7 @@ impl FromRequestParts<Shared> for User {
 pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/api/v1/servers", get(list).post(crate::create::create))
-        .route("/api/v1/servers/{name}", get(one))
+        .route("/api/v1/servers/{name}", get(one).delete(remove))
         .route("/api/v1/servers/{name}/{action}", post(act))
         .route("/ws/servers/{name}", get(console))
 }
@@ -80,6 +80,27 @@ async fn one(
     let server = find(&app, &name)?;
     let supervisor = app.supervisor.lock().expect("supervisor lock");
     Ok(Json(view(&server, &supervisor)))
+}
+
+async fn remove(
+    _: User,
+    State(app): State<Shared>,
+    Path(name): Path<String>,
+) -> Result<Json<Value>, Failure> {
+    let home = app.home.clone();
+    let deleted = name.clone();
+    tokio::task::spawn_blocking(move || servers::remove(&home, &deleted))
+        .await
+        .map_err(|error| fail(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string()))?
+        .map_err(|error| {
+            let status = match error {
+                Error::NotFound(_) => StatusCode::NOT_FOUND,
+                Error::Running(_) | Error::Busy(..) => StatusCode::CONFLICT,
+                _ => StatusCode::INTERNAL_SERVER_ERROR,
+            };
+            fail(status, &error.to_string())
+        })?;
+    Ok(Json(json!({ "message": format!("Deleted server {name}") })))
 }
 
 async fn act(

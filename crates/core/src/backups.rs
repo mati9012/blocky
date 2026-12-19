@@ -161,11 +161,11 @@ fn broken(error: zip::result::ZipError) -> Error {
     Error::Io(std::io::Error::other(error))
 }
 
-fn folder(home: &Path, server: &str) -> PathBuf {
+pub(crate) fn folder(home: &Path, server: &str) -> PathBuf {
     home.join("backups").join(server)
 }
 
-fn stopped(home: &Path, server: &str) -> Result<PathBuf, Error> {
+pub(crate) fn stopped(home: &Path, server: &str) -> Result<PathBuf, Error> {
     let found = load(home, server)?;
     if matches!(
         found.status,

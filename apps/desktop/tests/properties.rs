@@ -142,5 +142,40 @@ fn saving_while_running_asks_for_restart(cx: &mut TestAppContext) {
         message(cx, window),
         "Saved. Restart survival to apply the changes"
     );
+    type_into(cx, window, "delete-name", "survival");
+    click(cx, window, &["delete-server"]);
+    assert_eq!(
+        label(cx, window, "delete-message"),
+        "stop server survival first"
+    );
+    assert!(home.join("servers/survival").is_dir());
     cx.quit();
+}
+
+fn label(cx: &mut TestAppContext, window: WindowHandle<Root>, id: &'static str) -> String {
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.find(id).label().unwrap_or_default().to_string()
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn deletes_the_server_after_its_name_is_typed(cx: &mut TestAppContext) {
+    let home = home("delete");
+    let (window, view) = open(cx, &home);
+    click(cx, window, &["nest-server-0", "hero-manage"]);
+    type_into(cx, window, "delete-name", "surv");
+    click(cx, window, &["delete-server"]);
+    assert_eq!(
+        label(cx, window, "delete-message"),
+        "Type survival to confirm"
+    );
+    assert!(home.join("servers/survival").is_dir());
+    type_into(cx, window, "delete-name", "ival");
+    click(cx, window, &["delete-server"]);
+    assert_eq!(cx.read(|cx| view.read(cx).page), Page::Home);
+    assert!(cx.read(|cx| view.read(cx).servers.is_empty()));
+    assert!(!home.join("servers/survival").exists());
+    assert!(blocky_core::servers::list(&home).unwrap().is_empty());
 }

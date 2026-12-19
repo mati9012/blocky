@@ -22,6 +22,8 @@ pub struct Editor {
     pub settings: GameSettings,
     fields: Vec<(String, Entity<InputState>)>,
     pub message: Option<(SharedString, bool)>,
+    confirm: Entity<InputState>,
+    pub refusal: Option<SharedString>,
 }
 
 impl Blocky {
@@ -56,11 +58,15 @@ impl Blocky {
                 (key, input)
             })
             .collect();
+        let confirm = cx
+            .new(|cx| InputState::new(window, cx).placeholder(format!("Type {server} to confirm")));
         self.editor = Some(Editor {
             server,
             settings,
             fields,
             message: None,
+            confirm,
+            refusal: None,
         });
         self.page = Page::Properties;
         cx.notify();
@@ -90,6 +96,25 @@ impl Blocky {
             editor.message = Some(message);
         }
         cx.notify();
+    }
+
+    fn delete_server(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor.as_mut() else {
+            return;
+        };
+        let server = editor.server.clone();
+        if editor.confirm.read(cx).value() != server {
+            editor.refusal = Some(format!("Type {server} to confirm").into());
+            return cx.notify();
+        }
+        if let Err(error) = blocky_core::servers::remove(&self.home, &server) {
+            editor.refusal = Some(error.to_string().into());
+            return cx.notify();
+        }
+        self.servers.retain(|known| known.name != server);
+        self.selected = None;
+        self.editor = None;
+        self.go(Page::Home, window, cx);
     }
 }
 
@@ -190,5 +215,59 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
         )
         .child(div().flex().gap(px(16.)).child(game).child(general_card))
         .child(others_card)
+        .child(
+            card("delete-card", "Delete server", p)
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(p.muted)
+                        .child("Removes the server folder, its backups, stats and activity. This cannot be undone. Stop the server first."),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.))
+                        .child(
+                            div()
+                                .id("delete-name")
+                                .test_support()
+                                .flex_1()
+                                .child(Input::new(&editor.confirm)),
+                        )
+                        .child(
+                            div()
+                                .id("delete-server")
+                                .role(Role::Button)
+                                .test_support()
+                                .aria_label("Delete server")
+                                .h(px(40.))
+                                .px(px(18.))
+                                .rounded(px(12.))
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .bg(p.warn)
+                                .text_color(p.bg)
+                                .font_weight(FontWeight::BOLD)
+                                .cursor_pointer()
+                                .hover(|s| s.opacity(0.88))
+                                .child(Icon::new(IconName::Trash).size(px(16.)))
+                                .child("Delete server")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.delete_server(window, cx)
+                                })),
+                        ),
+                )
+                .children(editor.refusal.clone().map(|text| {
+                    div()
+                        .id("delete-message")
+                        .test_support()
+                        .aria_label(text.clone())
+                        .text_size(px(13.))
+                        .text_color(p.warn)
+                        .child(text)
+                })),
+        )
         .into_any_element()
 }

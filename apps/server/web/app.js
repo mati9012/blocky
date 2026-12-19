@@ -532,6 +532,21 @@ async function showSettings(name) {
       message.textContent = error.message;
     }
   });
+  const typed = document.getElementById("delete-name");
+  const submit = document.getElementById("delete-submit");
+  typed.placeholder = `Type ${name} to confirm`;
+  typed.addEventListener("input", () => {
+    submit.disabled = typed.value !== name;
+  });
+  document.getElementById("delete-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      await api(`/servers/${name}`, {}, "DELETE");
+      location.hash = "#/servers";
+    } catch (error) {
+      document.getElementById("delete-message").textContent = error.message;
+    }
+  });
 }
 
 async function showLogs(name, chosen) {

@@ -54,6 +54,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); bo
 button, a.button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-size: 14px; font-weight: 700; color: white; background: var(--accent); border: 0; border-radius: 12px; padding: 11px 18px; cursor: pointer; text-decoration: none; }
 button:hover, a.button:hover { opacity: .88; }
 button:disabled { opacity: .5; cursor: default; }
+button.danger { color: var(--bg); background: var(--warn); }
+.danger h2 { color: var(--warn); }
+#delete-name { flex: 1; }
 button.ghost, button.quiet, a.button.quiet { color: var(--text); background: var(--track); border: 1px solid var(--line); opacity: 1; }
 button.ghost:hover, button.quiet:hover, a.button.quiet:hover { border-color: var(--strong); }
 button.small, a.small { padding: 6px 10px; font-size: 12px; font-weight: 700; border-radius: 8px; color: var(--muted); background: transparent; text-decoration: none; }

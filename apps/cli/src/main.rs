@@ -225,6 +225,12 @@ enum ServerCommand {
         )]
         accept_eula: bool,
     },
+    #[command(about = "Delete a server with its files, backups, stats and activity")]
+    Rm {
+        name: String,
+        #[arg(long, help = "Do not ask for confirmation")]
+        yes: bool,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -320,6 +326,17 @@ async fn run(
                 server.memory_mb,
                 server.directory.display()
             );
+        }
+        Command::Server {
+            command: ServerCommand::Rm { name, yes },
+        } => {
+            let question = format!("Delete server {name} with its files, backups and history?");
+            if !yes && !confirm(&question)? {
+                println!("Kept {name}");
+                return Ok(());
+            }
+            servers::remove(home, &name)?;
+            println!("Deleted server {name}");
         }
         Command::Web { host, port, java } => {
             blocky_server::serve(

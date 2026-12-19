@@ -260,6 +260,15 @@
       <p class="message" id="settings-message" role="status"></p>
     </div>
   </form>
+  <section class="card section danger">
+    <h2>Delete server</h2>
+    <p class="muted">Removes the server folder, its backups, stats and activity. This cannot be undone. Stop the server first.</p>
+    <form class="head" id="delete-form">
+      <input id="delete-name" autocomplete="off" aria-label="Type the server name to confirm">
+      <button type="submit" class="danger" id="delete-submit" disabled>Delete server</button>
+    </form>
+    <p class="message failed" id="delete-message" role="alert"></p>
+  </section>
 </template>
 
 <template id="create-view">

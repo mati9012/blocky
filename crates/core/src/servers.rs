@@ -348,6 +348,22 @@ pub(crate) fn load(home: &Path, name: &str) -> Result<MinecraftServer, Error> {
     crate::db::load(home, name)?.ok_or_else(|| Error::NotFound(name.to_string()))
 }
 
+pub fn remove(home: &Path, name: &str) -> Result<(), Error> {
+    let server = load(home, name)?;
+    if !server.directory.starts_with(home.join("servers")) {
+        return Err(Error::OutsideServer(server.directory.display().to_string()));
+    }
+    crate::backups::stopped(home, name)?;
+    let _lease = crate::db::claim(home, name)?;
+    for folder in [server.directory, crate::backups::folder(home, name)] {
+        match std::fs::remove_dir_all(folder) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+    }
+    crate::db::forget(home, name)
+}
+
 pub(crate) fn save(home: &Path, server: &MinecraftServer) -> Result<(), Error> {
     crate::db::set_status(home, &server.name, server.status)
 }
