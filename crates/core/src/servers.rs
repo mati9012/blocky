@@ -15,6 +15,7 @@ pub const FABRIC_API: &str = "https://meta.fabricmc.net";
 pub const FORGE_FILES: &str = "https://files.minecraftforge.net";
 pub const FORGE_MAVEN: &str = "https://maven.minecraftforge.net";
 pub const NEOFORGE_MAVEN: &str = "https://maven.neoforged.net";
+pub const GITHUB_API: &str = "https://api.github.com";
 pub(crate) const USER_AGENT: &str = concat!(
     "blocky/",
     env!("CARGO_PKG_VERSION"),
@@ -42,6 +43,8 @@ pub enum Error {
         needed: u32,
         found: u32,
     },
+    #[error("release {0} has no download for this computer ({1})")]
+    NoReleaseAsset(String, String),
     #[error("installing the mod loader for Minecraft {0} failed")]
     InstallFailed(String),
     #[error("server {0} crashed ({1})")]
@@ -111,6 +114,7 @@ pub struct Sources {
     pub forge_files: String,
     pub forge_maven: String,
     pub neoforge: String,
+    pub github: String,
 }
 
 impl Sources {
@@ -125,6 +129,7 @@ impl Sources {
             forge_files: base.into(),
             forge_maven: base.into(),
             neoforge: base.into(),
+            github: base.into(),
         }
     }
 }
@@ -141,6 +146,7 @@ impl Default for Sources {
             forge_files: FORGE_FILES.into(),
             forge_maven: FORGE_MAVEN.into(),
             neoforge: NEOFORGE_MAVEN.into(),
+            github: GITHUB_API.into(),
         }
     }
 }

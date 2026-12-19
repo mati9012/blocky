@@ -20,6 +20,7 @@ pub mod search;
 pub mod servers;
 pub mod stats;
 pub mod supervisor;
+pub mod update;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ServerId(pub String);

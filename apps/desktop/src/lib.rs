@@ -151,6 +151,7 @@ pub struct Blocky {
     pub signpost: Option<network::Signpost>,
     pub feed: activity::Feed,
     pub finder: Option<search::Finder>,
+    pub release: Option<Result<blocky_core::update::Release, String>>,
     focus: FocusHandle,
     home: PathBuf,
     sources: Sources,
@@ -199,6 +200,7 @@ impl Blocky {
             signpost: None,
             feed: activity::Feed::new(home),
             finder: None,
+            release: None,
             focus,
             home: home.to_path_buf(),
             sources,
@@ -226,7 +228,78 @@ impl Blocky {
         if page == Page::Activity {
             self.load_feed();
         }
+        if page == Page::Settings {
+            self.check_release(window, cx);
+        }
         cx.notify();
+    }
+
+    fn check_release(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.release = None;
+        let sources = self.sources.clone();
+        let task = cx.background_executor().spawn(async move {
+            create::block_on(blocky_core::update::latest(&sources))
+                .map_err(|error| error.to_string())
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let release = task.await;
+            this.update(cx, |this, cx| {
+                this.release = Some(release);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn updates(&self, p: &Palette) -> impl IntoElement {
+        use blocky_core::update::CURRENT;
+        let status = match &self.release {
+            None => "Checking for updates...".to_string(),
+            Some(Ok(release)) if release.is_newer() => {
+                format!(
+                    "Blocky {} is available, you have {CURRENT}",
+                    release.version()
+                )
+            }
+            Some(Ok(_)) => format!("Blocky {CURRENT} is up to date"),
+            Some(Err(error)) => format!("Could not check for updates: {error}"),
+        };
+        let page = match &self.release {
+            Some(Ok(release)) if release.is_newer() => Some(release.page.clone()),
+            _ => None,
+        };
+        div()
+            .max_w(px(560.))
+            .p(px(20.))
+            .rounded(px(20.))
+            .bg(p.tile)
+            .border_1()
+            .border_color(p.line)
+            .flex()
+            .items_center()
+            .gap(px(16.))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(div().font_weight(FontWeight::BOLD).child("Updates"))
+                    .child(
+                        div()
+                            .id("update-status")
+                            .test_support()
+                            .aria_label(status.clone())
+                            .text_size(px(13.))
+                            .text_color(p.muted)
+                            .child(status),
+                    ),
+            )
+            .children(page.map(|page| {
+                files::button("update-open", "Download", IconName::ArrowDown, p)
+                    .on_click(move |_, _, cx| cx.open_url(&page))
+            }))
     }
 
     pub fn open_server(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -503,6 +576,7 @@ impl Blocky {
                             .child(option("look-nest", "Nest", Look::Nest)),
                     ),
             )
+            .child(self.updates(p))
     }
 
     fn theme_toggle(&self, p: &Palette, dark: bool, cx: &mut Context<Self>) -> impl IntoElement {

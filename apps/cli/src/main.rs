@@ -5,7 +5,7 @@ use blocky_core::backups::Schedule;
 use blocky_core::files::{self, Transfer};
 use blocky_core::servers::{self, GameSettings, NewServer, Sources};
 use blocky_core::{ServerStatus, ServerType};
-use blocky_core::{backups, logs, modrinth, network, plugins, properties, stats};
+use blocky_core::{backups, logs, modrinth, network, plugins, properties, stats, update};
 use clap::{Parser, Subcommand, ValueEnum};
 
 mod service;
@@ -64,6 +64,11 @@ enum Command {
         java: Option<PathBuf>,
         #[command(flatten)]
         https: Https,
+    },
+    #[command(about = "Install the newest Blocky release from GitHub in place of this one")]
+    Update {
+        #[arg(long, help = "Only tell whether a newer release exists")]
+        check: bool,
     },
     #[command(about = "Run the web panel as a systemd service on Linux")]
     Service {
@@ -458,6 +463,26 @@ async fn run(
                 https.tls(),
             )
             .await?;
+        }
+        Command::Update { check } => {
+            let release = update::latest(sources).await?;
+            if !release.is_newer() {
+                println!("Blocky {} is up to date", update::CURRENT);
+            } else if check {
+                println!(
+                    "Blocky {} is available (you have {}): {}",
+                    release.version(),
+                    update::CURRENT,
+                    release.page
+                );
+            } else {
+                update::install(&release, "blocky", &std::env::current_exe()?).await?;
+                println!(
+                    "Updated Blocky from {} to {}",
+                    update::CURRENT,
+                    release.version()
+                );
+            }
         }
         Command::Service { action } => match action {
             ServiceAction::Install { port, java, https } => {

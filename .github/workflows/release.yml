@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches the workspace version
+        run: test "${GITHUB_REF_NAME#v}" = "$(cargo pkgid -p blocky-cli | sed 's/.*[#@]//')"
+      - run: gh release create "$GITHUB_REF_NAME" --title "Blocky ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  build:
+    needs: create
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libssl-dev libasound2-dev libfontconfig-dev libfreetype6-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release -p blocky-cli -p blocky-server -p blocky-desktop
+      - name: Upload binaries
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          os=$(rustc --print cfg | sed -n 's/^target_os="\(.*\)"/\1/p')
+          arch=$(rustc --print cfg | sed -n 's/^target_arch="\(.*\)"/\1/p')
+          ext=""
+          if [ "$os" = windows ]; then ext=".exe"; fi
+          mkdir dist
+          for program in blocky blocky-server blocky-desktop; do
+            cp "target/release/$program$ext" "dist/$program-$os-$arch$ext"
+          done
+          gh release upload "$GITHUB_REF_NAME" dist/*
