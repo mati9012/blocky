@@ -971,6 +971,17 @@ async function showPlugins(name, _path, server) {
     }
     await refresh();
   };
+  const icon = (url, title) => url
+    ? element("img", { className: "icon", src: url, alt: "", loading: "lazy" })
+    : element("span", { className: "icon", textContent: title.charAt(0).toUpperCase(), ariaHidden: "true" });
+  const tile = (id, off, url, title, lines, buttons) => element("div", { className: off ? "addon off" : "addon", id }, [
+    icon(url, title),
+    element("div", { className: "body" }, [
+      element("span", { className: "name", textContent: title, title }),
+      ...lines,
+      element("div", { className: "actions" }, buttons),
+    ]),
+  ]);
   const refresh = async () => {
     const plugins = await api(base);
     list.replaceChildren();
@@ -982,10 +993,9 @@ async function showPlugins(name, _path, server) {
         return button;
       };
       const path = `${base}/${encodeURIComponent(plugin.name)}`;
-      list.append(element("div", { className: plugin.enabled ? "entry" : "entry off", id: `plugin-${index}` }, [
-        element("span", { className: "name", textContent: plugin.name }),
-        element("span", { className: "muted", textContent: plugin.enabled ? "Enabled" : "Disabled" }),
-        element("span", { className: "muted size", textContent: size(plugin.size) }),
+      list.append(tile(`plugin-${index}`, !plugin.enabled, plugin.icon, plugin.name, [
+        element("span", { className: "muted", textContent: `${plugin.enabled ? "Enabled" : "Disabled"} · ${size(plugin.size)}` }),
+      ], [
         plugin.enabled
           ? action("Disable", () => api(`${path}/disable`, {}))
           : action("Enable", () => api(`${path}/enable`, {})),
@@ -998,22 +1008,26 @@ async function showPlugins(name, _path, server) {
     const updates = await api(`/servers/${name}/modrinth-updates`).catch(() => []);
     updates.forEach((update) => {
       const index = plugins.findIndex((plugin) => plugin.name === update.file);
-      const row = document.getElementById(`plugin-${index}`);
-      if (!row) return;
+      const actions = document.querySelector(`#plugin-${index} .actions`);
+      if (!actions) return;
       const button = element("button", { type: "button", className: "small", textContent: `Update to ${update.version}`, id: `plugin-${index}-update` });
       button.addEventListener("click", () => run(() => api(`${base}/${encodeURIComponent(update.file)}/update`, {})));
-      row.append(button);
+      actions.append(button);
     });
   };
   const results = document.getElementById("modrinth-results");
-  document.getElementById("modrinth-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const query = document.getElementById("modrinth-query").value;
-    say("Searching Modrinth...");
+  const pages = document.getElementById("modrinth-pages");
+  const heading = document.getElementById("modrinth-heading");
+  const query = document.getElementById("modrinth-query");
+  let searched = 0;
+  const search = async (page) => {
+    const typed = query.value.trim();
+    const asked = ++searched;
+    heading.textContent = typed ? `Results for ${typed}` : "Most popular";
     try {
-      const found = await api(`/servers/${name}/modrinth?${new URLSearchParams({ query })}`);
-      say(found.length === 0 ? `Nothing found for ${query}` : "");
-      results.replaceChildren(...found.map((project, index) => {
+      const found = await api(`/servers/${name}/modrinth?${new URLSearchParams({ query: typed, page })}`);
+      if (asked !== searched) return;
+      results.replaceChildren(...found.projects.map((project, index) => {
         const install = element("button", {
           type: "button",
           className: "small",
@@ -1025,17 +1039,43 @@ async function showPlugins(name, _path, server) {
           say(`Installing ${project.title}...`);
           run(() => api(`/servers/${name}/modrinth/${encodeURIComponent(project.slug)}`, {}));
         });
-        return element("div", { className: "entry", id: `found-${index}` }, [
-          element("span", { className: "name", textContent: project.title }),
-          element("span", { className: "muted grow", textContent: project.description }),
+        return tile(`found-${index}`, !project.compatible, project.icon, project.title, [
+          element("span", { className: "muted about", textContent: project.description }),
           element("span", { className: "muted", textContent: `${project.downloads.toLocaleString("en")} downloads` }),
-          install,
-        ]);
+        ], [install]);
       }));
+      if (found.projects.length === 0) results.append(element("p", { className: "empty", textContent: `Nothing found for ${typed}` }));
+      const go = (label, target, id) => {
+        const button = element("button", { type: "button", className: "small", textContent: label, id });
+        if (target === page) button.setAttribute("aria-current", "page");
+        button.addEventListener("click", () => search(target));
+        return button;
+      };
+      const first = Math.max(1, Math.min(page - 2, found.pages - 4));
+      const numbers = [];
+      for (let number = first; number <= Math.min(found.pages, first + 4); number += 1) numbers.push(go(String(number), number, `page-${number}`));
+      pages.replaceChildren(...(found.pages > 1 ? [
+        ...(page > 1 ? [go("Previous", page - 1, "page-previous")] : []),
+        ...numbers,
+        ...(page < found.pages ? [go("Next", page + 1, "page-next")] : []),
+      ] : []));
     } catch (error) {
-      say(error.message, true);
+      if (asked !== searched) return;
+      results.replaceChildren(element("p", { className: "empty failed", textContent: error.message }));
+      pages.replaceChildren();
     }
+  };
+  let waiting;
+  query.addEventListener("input", () => {
+    clearTimeout(waiting);
+    waiting = setTimeout(() => search(1), 1000);
   });
+  document.getElementById("modrinth-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    clearTimeout(waiting);
+    search(1);
+  });
+  search(1);
   const input = document.getElementById("plugin-input");
   document.getElementById("plugin-upload").addEventListener("click", () => input.click());
   input.addEventListener("change", () => run(async () => {

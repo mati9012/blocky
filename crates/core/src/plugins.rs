@@ -11,6 +11,7 @@ pub struct Plugin {
     pub name: String,
     pub enabled: bool,
     pub size: u64,
+    pub icon: Option<String>,
 }
 
 pub fn supported(server_type: ServerType) -> bool {
@@ -58,6 +59,7 @@ pub fn list(home: &Path, server: &str) -> Result<Vec<Plugin>, Error> {
     let Ok(entries) = std::fs::read_dir(&folder) else {
         return Ok(Vec::new());
     };
+    let icons = crate::db::icons(home, server)?;
     let mut plugins = Vec::new();
     for entry in entries {
         let entry = entry?;
@@ -70,9 +72,13 @@ pub fn list(home: &Path, server: &str) -> Result<Vec<Plugin>, Error> {
         };
         if name.ends_with(".jar") && entry.file_type()?.is_file() {
             plugins.push(Plugin {
-                name,
                 enabled,
                 size: entry.metadata()?.len(),
+                icon: icons
+                    .iter()
+                    .find(|(file, _)| *file == name)
+                    .map(|(_, icon)| icon.clone()),
+                name,
             });
         }
     }

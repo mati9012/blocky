@@ -130,7 +130,7 @@ fn modrinth() -> String {
         vec![
             (
                 "/v2/search".into(),
-                br#"{"hits":[{"slug":"essentialsx","title":"EssentialsX","description":"Essentials","downloads":1000,"versions":["1.21.3","1.21.4"]},{"slug":"oldplugin","title":"Old Plugin","description":"Old","downloads":5,"versions":["1.8.8"]}]}"#.to_vec(),
+                br#"{"total_hits":2,"hits":[{"slug":"oldplugin","title":"Old Plugin","description":"Old","downloads":5,"versions":["1.8.8"]},{"slug":"essentialsx","title":"EssentialsX","description":"Essentials","downloads":1000,"versions":["1.21.3","1.21.4"]}]}"#.to_vec(),
             ),
             (
                 format!("/v2/project/essentialsx/version?{PAPER_FILTER}"),
@@ -251,7 +251,7 @@ fn installs_mods_with_their_dependencies_on_a_fabric_server() {
         vec![
             (
                 "/v2/search".into(),
-                br#"{"hits":[{"slug":"sodium","title":"Sodium","description":"Fast rendering","downloads":9000,"versions":["1.21.4"]}]}"#.to_vec(),
+                br#"{"total_hits":2,"hits":[{"slug":"sodium","title":"Sodium","description":"Fast rendering","downloads":9000,"versions":["1.21.4"]}]}"#.to_vec(),
             ),
             (
                 format!("/v2/project/sodium/version?{FABRIC_FILTER}"),

@@ -227,6 +227,8 @@ impl Blocky {
             Page::Plugins => {
                 self.open_plugins();
                 self.check_updates(window, cx);
+                self.search_modrinth(1, false, window, cx);
+                self.load_icons(cx);
             }
             Page::Network => self.open_network(window, cx),
             Page::Properties => return self.open_editor(window, cx),

@@ -220,6 +220,24 @@ pub async fn login_cookie(panel: &Panel) -> String {
 pub const PAPER_FILTER: &str =
     "loaders=%5B%22paper%22%2C%22spigot%22%2C%22bukkit%22%5D&game_versions=%5B%221.21.4%22%5D";
 
+pub const PAPER_FACETS: &str =
+    r#"[["project_type:plugin"],["categories:paper","categories:spigot","categories:bukkit"]]"#;
+
+pub fn search_path(query: &str, index: &str, offset: u64, facets: &str) -> String {
+    let url = reqwest::Url::parse_with_params(
+        "http://fake/v2/search",
+        &[
+            ("query", query),
+            ("index", index),
+            ("offset", &offset.to_string()),
+            ("limit", "20"),
+            ("facets", facets),
+        ],
+    )
+    .unwrap();
+    format!("{}?{}", url.path(), url.query().unwrap())
+}
+
 pub fn modrinth_api() -> String {
     serve_routes(|base| {
         let version = |id: &str, project: &str, number: &str, file: &str, needs: &str| {
@@ -230,8 +248,16 @@ pub fn modrinth_api() -> String {
         };
         vec![
             (
+                search_path("", "downloads", 20, PAPER_FACETS),
+                br#"{"total_hits":45,"hits":[{"slug":"pagetwo","title":"Page Two Plugin","description":"Second page","downloads":3,"versions":["1.21.4"]}]}"#.to_vec(),
+            ),
+            (
                 "/v2/search".into(),
-                br#"{"hits":[{"slug":"essentialsx","title":"EssentialsX","description":"The essential plugin","downloads":1000,"versions":["1.21.4"]},{"slug":"oldplugin","title":"Old Plugin","description":"Old","downloads":5,"versions":["1.8.8"]}]}"#.to_vec(),
+                format!(r#"{{"total_hits":45,"hits":[{{"slug":"oldplugin","title":"Old Plugin","description":"Old","downloads":5,"versions":["1.8.8"]}},{{"slug":"essentialsx","title":"EssentialsX","description":"The essential plugin","downloads":1000,"icon_url":"{base}/icons/essentials.png","versions":["1.21.4"]}}]}}"#).into_bytes(),
+            ),
+            (
+                "/v2/project/P_ESS".into(),
+                format!(r#"{{"icon_url":"{base}/icons/essentials.png"}}"#).into_bytes(),
             ),
             (
                 format!("/v2/project/essentialsx/version?{PAPER_FILTER}"),

@@ -15,7 +15,7 @@ use crate::{MinecraftServer, ServerId, ServerStatus};
 const HEARTBEAT: Duration = Duration::from_secs(5);
 const STALE_SECONDS: i64 = 15;
 
-const MIGRATIONS: [&str; 9] = [
+const MIGRATIONS: [&str; 10] = [
     "CREATE TABLE servers (
     name TEXT PRIMARY KEY,
     version TEXT NOT NULL,
@@ -72,6 +72,7 @@ ALTER TABLE servers ADD COLUMN backup_keep INTEGER",
     username TEXT NOT NULL,
     token TEXT NOT NULL
 )",
+    "ALTER TABLE downloads ADD COLUMN icon TEXT",
 ];
 
 pub fn open(home: &Path) -> Result<Connection, Error> {
@@ -242,12 +243,23 @@ pub(crate) fn remember_download(
     file: &str,
     project: &str,
     version: &str,
+    icon: Option<&str>,
 ) -> Result<(), Error> {
     open(home)?.execute(
-        "INSERT OR REPLACE INTO downloads (server, file, project, version) VALUES (?1, ?2, ?3, ?4)",
-        params![server, file, project, version],
+        "INSERT OR REPLACE INTO downloads (server, file, project, version, icon) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![server, file, project, version, icon],
     )?;
     Ok(())
+}
+
+pub(crate) fn icons(home: &Path, server: &str) -> Result<Vec<(String, String)>, Error> {
+    let db = open(home)?;
+    let mut query =
+        db.prepare("SELECT file, icon FROM downloads WHERE server = ?1 AND icon IS NOT NULL")?;
+    let rows = query
+        .query_map([server], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok(rows)
 }
 
 pub(crate) fn forget_download(home: &Path, server: &str, file: &str) -> Result<(), Error> {

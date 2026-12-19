@@ -23,7 +23,7 @@ async fn lists_switches_uploads_and_deletes_plugins() {
         call(admin.get(url(""))).await,
         (
             200,
-            json!([{"name": "Essentials.jar", "enabled": true, "size": 10}])
+            json!([{"name": "Essentials.jar", "enabled": true, "size": 10, "icon": null}])
         )
     );
     assert_eq!(
@@ -84,9 +84,22 @@ async fn finds_installs_and_updates_plugins_from_modrinth() {
     let url = |path: &str| panel.api(&format!("/servers/survival{path}"));
     let (status, found) = call(admin.get(url("/modrinth?query=essentials"))).await;
     assert_eq!(status, 200);
-    assert_eq!(found[0]["slug"], "essentialsx");
-    assert_eq!(found[0]["compatible"], true);
-    assert_eq!(found[1]["compatible"], false);
+    assert_eq!(found["pages"], 3);
+    let projects = &found["projects"];
+    assert_eq!(projects[0]["slug"], "essentialsx");
+    assert_eq!(projects[0]["compatible"], true);
+    assert!(
+        projects[0]["icon"]
+            .as_str()
+            .unwrap()
+            .ends_with("/icons/essentials.png")
+    );
+    assert_eq!(projects[1]["slug"], "oldplugin");
+    assert_eq!(projects[1]["compatible"], false);
+    assert_eq!(projects[1]["icon"], Value::Null);
+    let (status, popular) = call(admin.get(url("/modrinth?page=2"))).await;
+    assert_eq!(status, 200);
+    assert_eq!(popular["projects"][0]["slug"], "pagetwo");
     assert_eq!(
         call(admin.post(url("/modrinth/oldplugin"))).await,
         (
@@ -101,6 +114,15 @@ async fn finds_installs_and_updates_plugins_from_modrinth() {
             json!({"message": "Installed EssentialsX-2.21.0.jar, Vault.jar"})
         )
     );
+    let (_, installed) = call(admin.get(url("/plugins"))).await;
+    assert!(
+        installed[0]["icon"]
+            .as_str()
+            .unwrap()
+            .ends_with("/icons/essentials.png")
+    );
+    assert_eq!(installed[1]["name"], "Vault.jar");
+    assert_eq!(installed[1]["icon"], Value::Null);
     assert_eq!(
         call(admin.get(url("/modrinth-updates"))).await,
         (200, json!([]))

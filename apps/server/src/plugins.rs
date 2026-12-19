@@ -59,7 +59,7 @@ async fn list(
     let list = plugins::list(&app.home, &name).map_err(refused)?;
     Ok(Json(Value::Array(
         list.into_iter()
-            .map(|plugin| json!({ "name": plugin.name, "enabled": plugin.enabled, "size": plugin.size }))
+            .map(|plugin| json!({ "name": plugin.name, "enabled": plugin.enabled, "size": plugin.size, "icon": plugin.icon }))
             .collect(),
     )))
 }
@@ -122,7 +122,10 @@ async fn upload(
 
 #[derive(Deserialize)]
 struct Search {
+    #[serde(default)]
     query: String,
+    #[serde(default)]
+    page: u64,
 }
 
 async fn search(
@@ -130,10 +133,16 @@ async fn search(
     State(app): State<Shared>,
     Path(name): Path<String>,
     Query(search): Query<Search>,
-) -> Result<Json<Vec<modrinth::Project>>, Failure> {
-    let found = modrinth::search(&app.home, &app.sources, &name, &search.query)
-        .await
-        .map_err(refused)?;
+) -> Result<Json<modrinth::Found>, Failure> {
+    let found = modrinth::search(
+        &app.home,
+        &app.sources,
+        &name,
+        search.query.trim(),
+        search.page,
+    )
+    .await
+    .map_err(refused)?;
     Ok(Json(found))
 }
 

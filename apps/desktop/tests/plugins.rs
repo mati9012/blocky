@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 mod api;
 
@@ -139,6 +140,16 @@ fn switches_adds_and_deletes_plugins(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn modrinth_errors_stay_in_the_search_card(cx: &mut TestAppContext) {
+    let home = home("offline", "paper");
+    let window = open(cx, &home);
+    click(cx, window, "nav-plugins");
+    assert!(!shown(cx, window, "plugins-message"));
+    assert!(label(cx, window, "modrinth-message").starts_with("error sending request"));
+    assert_eq!(label(cx, window, "plugin-0"), "Essentials.jar");
+}
+
+#[gpui_kit::test]
 fn vanilla_servers_have_no_plugins_page(cx: &mut TestAppContext) {
     let home = home("vanilla", "vanilla");
     let window = open(cx, &home);
@@ -152,21 +163,40 @@ fn installs_and_updates_plugins_from_modrinth(cx: &mut TestAppContext) {
     std::fs::remove_file(folder(&home).join("Essentials.jar")).unwrap();
     let window = open_with(cx, &home, Sources::at(&api::modrinth()));
     click(cx, window, "nav-plugins");
+    assert_eq!(label(cx, window, "modrinth-heading"), "Most popular");
+    assert_eq!(label(cx, window, "found-0"), "EssentialsX");
+    assert_eq!(label(cx, window, "found-0-icon"), "Icon");
+    assert_eq!(label(cx, window, "found-1"), "Old Plugin");
+    assert_eq!(label(cx, window, "found-1-icon"), "O");
+    assert_eq!(label(cx, window, "found-1-install"), "Not for this version");
+    assert!(shown(cx, window, "page-3"));
+    assert!(!shown(cx, window, "page-previous"));
+    click(cx, window, "page-2");
+    assert_eq!(label(cx, window, "found-0"), "Page Two Plugin");
+    assert!(shown(cx, window, "page-previous"));
     cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
         window.click("modrinth-query", cx);
         window.input("essentials", cx);
     })
     .unwrap();
-    click(cx, window, "modrinth-search");
+    cx.run_until_parked();
+    assert_eq!(label(cx, window, "modrinth-heading"), "Most popular");
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(
+        label(cx, window, "modrinth-heading"),
+        "Results for essentials"
+    );
     assert_eq!(label(cx, window, "found-0"), "EssentialsX");
-    assert_eq!(label(cx, window, "found-1-install"), "Not for this version");
     click(cx, window, "found-0-install");
     assert_eq!(
         label(cx, window, "plugins-message"),
         "Installed EssentialsX-2.21.0.jar, Vault.jar"
     );
     assert_eq!(label(cx, window, "plugin-1"), "Vault.jar");
+    assert_eq!(label(cx, window, "plugin-0-icon"), "Icon");
+    assert_eq!(label(cx, window, "plugin-1-icon"), "V");
     assert!(!shown(cx, window, "plugin-0-update"));
     assert_eq!(
         std::fs::read(folder(&home).join("Vault.jar")).unwrap(),
@@ -198,7 +228,7 @@ fn fabric_servers_manage_mods(cx: &mut TestAppContext) {
         vec![
             (
                 "/v2/search".into(),
-                br#"{"hits":[{"slug":"sodium","title":"Sodium","description":"Fast rendering","downloads":9000,"versions":["1.21.4"]}]}"#.to_vec(),
+                br#"{"total_hits":2,"hits":[{"slug":"sodium","title":"Sodium","description":"Fast rendering","downloads":9000,"versions":["1.21.4"]}]}"#.to_vec(),
             ),
             (
                 "/v2/project/sodium/version?loaders=%5B%22fabric%22%5D&game_versions=%5B%221.21.4%22%5D".into(),
@@ -212,13 +242,7 @@ fn fabric_servers_manage_mods(cx: &mut TestAppContext) {
     click(cx, window, "nav-plugins");
     assert_eq!(label(cx, window, "plugin-add"), "Add mod");
     assert!(!shown(cx, window, "plugin-0"));
-    cx.update_window(window.into(), |_, window, cx| {
-        window.render_frame(cx);
-        window.click("modrinth-query", cx);
-        window.input("sodium", cx);
-    })
-    .unwrap();
-    click(cx, window, "modrinth-search");
+    assert_eq!(label(cx, window, "found-0"), "Sodium");
     click(cx, window, "found-0-install");
     assert_eq!(label(cx, window, "plugins-message"), "Installed sodium.jar");
     assert_eq!(label(cx, window, "plugin-0"), "sodium.jar");

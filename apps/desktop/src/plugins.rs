@@ -1,14 +1,17 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
 use blocky_core::modrinth::{self, Project, Update};
 use blocky_core::plugins::{self, Plugin};
 use blocky_core::servers::Error;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, Context, Entity, ExternalPaths, FontWeight, IntoElement, ParentElement,
-    PathPromptOptions, PromptLevel, SharedString, Styled, TestSupportExt, Window, div, prelude::*,
-    px, white,
+    AnyElement, Context, Entity, ExternalPaths, FontWeight, Image, ImageFormat, IntoElement,
+    ObjectFit, ParentElement, PathPromptOptions, PromptLevel, Role, SharedString, Styled,
+    Subscription, Task, TestSupportExt, Window, div, img, prelude::*, px, white,
 };
 
 use crate::create::{block_on, card};
@@ -25,15 +28,61 @@ pub struct Catalog {
     pub query: Entity<InputState>,
     pub found: Vec<Project>,
     pub updates: Vec<Update>,
+    pub shown: String,
+    pub page: u64,
+    pub pages: u64,
+    pub failure: Option<String>,
+    pub icons: HashMap<String, Option<Arc<Image>>>,
+    searching: Option<Task<()>>,
+    _query_events: Subscription,
 }
 
 impl Catalog {
     pub fn new(window: &mut Window, cx: &mut Context<Blocky>) -> Self {
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search Modrinth"));
+        let query_events =
+            cx.subscribe_in(&query, window, |this, _, event, window, cx| match event {
+                InputEvent::Change => this.search_modrinth(1, true, window, cx),
+                InputEvent::PressEnter { .. } => this.search_modrinth(1, false, window, cx),
+                _ => {}
+            });
         Self {
-            query: cx.new(|cx| InputState::new(window, cx).placeholder("Search Modrinth")),
+            query,
             found: Vec::new(),
             updates: Vec::new(),
+            shown: String::new(),
+            page: 1,
+            pages: 0,
+            failure: None,
+            icons: HashMap::new(),
+            searching: None,
+            _query_events: query_events,
         }
+    }
+}
+
+fn format(bytes: &[u8]) -> Option<ImageFormat> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', ..] => Some(ImageFormat::Png),
+        [0xFF, 0xD8, ..] => Some(ImageFormat::Jpeg),
+        [b'G', b'I', b'F', ..] => Some(ImageFormat::Gif),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => Some(ImageFormat::Webp),
+        _ if bytes.trim_ascii_start().starts_with(b"<") => Some(ImageFormat::Svg),
+        _ => None,
     }
 }
 
@@ -82,22 +131,84 @@ impl Blocky {
         );
     }
 
-    fn search_modrinth(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let query = self.catalog.query.read(cx).value().trim().to_string();
-        if query.is_empty() {
+    pub fn search_modrinth(
+        &mut self,
+        page: u64,
+        wait: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(server) = self.selected.clone() else {
             return;
+        };
+        let query = self.catalog.query.read(cx).value().trim().to_string();
+        let (home, sources) = (self.home.clone(), self.sources.clone());
+        self.catalog.searching = Some(cx.spawn_in(window, async move |this, cx| {
+            if wait {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+            }
+            let typed = query.clone();
+            let found =
+                cx.background_executor()
+                    .spawn(async move {
+                        block_on(modrinth::search(&home, &sources, &server, &typed, page))
+                    })
+                    .await;
+            this.update(cx, |this, cx| {
+                this.catalog.shown = query;
+                this.catalog.page = page;
+                match found {
+                    Ok(found) => {
+                        this.catalog.found = found.projects;
+                        this.catalog.pages = found.pages;
+                        this.catalog.failure = None;
+                        this.load_icons(cx);
+                    }
+                    Err(error) => {
+                        this.catalog.found.clear();
+                        this.catalog.pages = 0;
+                        this.catalog.failure = Some(error.to_string());
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    pub fn load_icons(&mut self, cx: &mut Context<Self>) {
+        let wanted: Vec<String> = self
+            .catalog
+            .found
+            .iter()
+            .filter_map(|project| project.icon.clone())
+            .chain(
+                self.plugins
+                    .iter()
+                    .flat_map(|shelf| shelf.list.iter().filter_map(|plugin| plugin.icon.clone())),
+            )
+            .collect();
+        for url in wanted {
+            if self.catalog.icons.contains_key(&url) {
+                continue;
+            }
+            self.catalog.icons.insert(url.clone(), None);
+            let address = url.clone();
+            let fetched = cx
+                .background_executor()
+                .spawn(async move { block_on(modrinth::picture(&address)) });
+            cx.spawn(async move |this, cx| {
+                let picture = fetched.await.ok().and_then(|bytes| {
+                    format(&bytes).map(|format| Arc::new(Image::from_bytes(format, bytes)))
+                });
+                this.update(cx, |this, cx| {
+                    this.catalog.icons.insert(url, picture);
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
         }
-        self.online(
-            async move |home, sources, server| {
-                modrinth::search(home, sources, server, &query).await
-            },
-            |this, result, cx| match result {
-                Ok(found) => this.catalog.found = found,
-                Err(error) => this.plugin_result(Err(error), cx),
-            },
-            window,
-            cx,
-        );
     }
 
     fn install_modrinth(&mut self, slug: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -151,6 +262,7 @@ impl Blocky {
     fn plugin_result(&mut self, result: Result<String, Error>, cx: &mut Context<Self>) {
         let server = self.selected.clone().unwrap_or_default();
         self.open_plugins();
+        self.load_icons(cx);
         if let Some(shelf) = self.plugins.as_mut() {
             shelf.message = Some(match result {
                 Ok(done) => (plugins::applied(&self.home, &server, done).into(), true),
@@ -300,30 +412,26 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
             .find(|update| update.file == plugin.name)
             .map(|update| {
                 let file = update.file.clone();
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("plugin-{index}-version")))
-                            .test_support()
-                            .aria_label(update.version.clone())
-                            .text_size(px(13.))
-                            .text_color(p.accent)
-                            .child(format!("{} available", update.version)),
+                [
+                    div()
+                        .id(SharedString::from(format!("plugin-{index}-version")))
+                        .test_support()
+                        .aria_label(update.version.clone())
+                        .text_size(px(13.))
+                        .text_color(p.accent)
+                        .child(format!("{} available", update.version))
+                        .into_any_element(),
+                    button(
+                        format!("plugin-{index}-update"),
+                        "Update",
+                        IconName::Download,
+                        p,
                     )
-                    .child(
-                        button(
-                            format!("plugin-{index}-update"),
-                            "Update",
-                            IconName::Download,
-                            p,
-                        )
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| this.update_plugin(file.clone(), window, cx),
-                        )),
-                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.update_plugin(file.clone(), window, cx)
+                    }))
+                    .into_any_element(),
+                ]
             });
         let enabled = plugin.enabled;
         let (label, glyph) = if enabled {
@@ -331,57 +439,48 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
         } else {
             ("Enable", IconName::CirclePlay)
         };
-        div()
-            .id(SharedString::from(format!("plugin-{index}")))
-            .test_support()
-            .aria_label(plugin.name.clone())
+        let state = if enabled { "Enabled" } else { "Disabled" };
+        let details = div()
             .flex()
-            .items_center()
-            .gap(px(12.))
-            .py(px(8.))
-            .border_b_1()
-            .border_color(p.line)
-            .child(
-                div()
-                    .flex_1()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(if enabled { p.text } else { p.muted })
-                    .child(plugin.name.clone()),
-            )
+            .gap(px(6.))
+            .text_size(px(13.))
             .child(
                 div()
                     .id(SharedString::from(format!("plugin-{index}-state")))
                     .test_support()
-                    .aria_label(if enabled { "Enabled" } else { "Disabled" })
-                    .w(px(80.))
-                    .text_size(px(13.))
+                    .aria_label(state)
                     .text_color(if enabled { p.ok } else { p.muted })
-                    .child(if enabled { "Enabled" } else { "Disabled" }),
+                    .child(state),
             )
-            .child(
-                div()
-                    .w(px(80.))
-                    .text_color(p.muted)
-                    .text_size(px(13.))
-                    .child(size(plugin.size)),
+            .child(div().text_color(p.muted).child(size(plugin.size)))
+            .into_any_element();
+        let mut actions = vec![
+            button(format!("plugin-{index}-switch"), label, glyph, p)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.switch_plugin(switched.clone(), !enabled, cx)
+                }))
+                .into_any_element(),
+            button(
+                format!("plugin-{index}-delete"),
+                "Delete",
+                IconName::Delete,
+                p,
             )
-            .children(update)
-            .child(
-                button(format!("plugin-{index}-switch"), label, glyph, p).on_click(cx.listener(
-                    move |this, _, _, cx| this.switch_plugin(switched.clone(), !enabled, cx),
-                )),
-            )
-            .child(
-                button(
-                    format!("plugin-{index}-delete"),
-                    "Delete",
-                    IconName::Delete,
-                    p,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.confirm_plugin_delete(deleted.clone(), window, cx)
-                })),
-            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.confirm_plugin_delete(deleted.clone(), window, cx)
+            }))
+            .into_any_element(),
+        ];
+        actions.extend(update.into_iter().flatten());
+        tile(
+            format!("plugin-{index}"),
+            plugin.name.clone(),
+            picture(view, plugin.icon.as_ref()),
+            !enabled,
+            vec![details],
+            actions,
+            p,
+        )
     });
     let empty = shelf
         .list
@@ -432,7 +531,7 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
                         .child(words.hint),
                 )
                 .children(empty)
-                .children(rows),
+                .child(div().grid().grid_cols(2).gap(px(12.)).children(rows)),
         )
         .child(catalog)
         .into_any_element()
@@ -444,6 +543,118 @@ struct Words {
     heading: &'static str,
     empty: &'static str,
     hint: &'static str,
+}
+
+fn picture(view: &Blocky, icon: Option<&String>) -> Option<Arc<Image>> {
+    icon.and_then(|url| view.catalog.icons.get(url).cloned().flatten())
+}
+
+fn tile(
+    id: String,
+    title: String,
+    picture: Option<Arc<Image>>,
+    off: bool,
+    lines: Vec<AnyElement>,
+    actions: Vec<AnyElement>,
+    p: &Palette,
+) -> impl IntoElement {
+    let icon_id = SharedString::from(format!("{id}-icon"));
+    let frame = div()
+        .id(icon_id)
+        .test_support()
+        .flex_none()
+        .size(px(48.))
+        .rounded(px(10.))
+        .overflow_hidden()
+        .bg(p.track);
+    let icon = match picture {
+        Some(picture) => frame
+            .aria_label("Icon")
+            .child(img(picture).size_full().object_fit(ObjectFit::Cover)),
+        None => {
+            let letter: String = title.chars().take(1).flat_map(char::to_uppercase).collect();
+            frame
+                .aria_label(letter.clone())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(20.))
+                .font_weight(FontWeight::EXTRA_BOLD)
+                .text_color(p.strong)
+                .child(letter)
+        }
+    };
+    div()
+        .id(SharedString::from(id))
+        .test_support()
+        .aria_label(title.clone())
+        .flex()
+        .items_start()
+        .gap(px(12.))
+        .min_w(px(0.))
+        .p(px(12.))
+        .rounded(px(12.))
+        .border_1()
+        .border_color(p.line)
+        .when(off, |tile| tile.opacity(0.45))
+        .child(icon)
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if off { p.muted } else { p.text })
+                        .truncate()
+                        .child(title),
+                )
+                .children(lines)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(6.))
+                        .mt(px(4.))
+                        .ml(px(-12.))
+                        .children(actions),
+                ),
+        )
+}
+
+fn page_button(
+    id: SharedString,
+    label: String,
+    page: u64,
+    current: bool,
+    p: &Palette,
+    cx: &mut Context<Blocky>,
+) -> AnyElement {
+    let track = p.track;
+    div()
+        .id(id)
+        .role(Role::Button)
+        .test_support()
+        .aria_label(label.clone())
+        .h(px(30.))
+        .px(px(10.))
+        .rounded(px(8.))
+        .flex()
+        .items_center()
+        .text_size(px(13.))
+        .cursor_pointer()
+        .hover(move |s| s.bg(track))
+        .when(current, |button| {
+            button.bg(track).font_weight(FontWeight::BOLD)
+        })
+        .on_click(
+            cx.listener(move |this, _, window, cx| this.search_modrinth(page, false, window, cx)),
+        )
+        .child(label)
+        .into_any_element()
 }
 
 fn catalog(view: &Blocky, modded: bool, p: &Palette, cx: &mut Context<Blocky>) -> AnyElement {
@@ -475,67 +686,113 @@ fn catalog(view: &Blocky, modded: bool, p: &Palette, cx: &mut Context<Blocky>) -
                 )
                 .text_color(p.muted)
             };
-            div()
-                .id(SharedString::from(format!("found-{index}")))
-                .test_support()
-                .aria_label(project.title.clone())
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .py(px(8.))
-                .border_b_1()
-                .border_color(p.line)
-                .child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(project.title.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(13.))
-                                .text_color(p.muted)
-                                .child(project.description.clone()),
-                        ),
-                )
-                .child(
+            tile(
+                format!("found-{index}"),
+                project.title.clone(),
+                picture(view, project.icon.as_ref()),
+                !project.compatible,
+                vec![
                     div()
                         .text_size(px(13.))
                         .text_color(p.muted)
-                        .child(format!("{} downloads", project.downloads)),
-                )
-                .child(install)
-        });
+                        .line_clamp(2)
+                        .child(project.description.clone())
+                        .into_any_element(),
+                    div()
+                        .text_size(px(13.))
+                        .text_color(p.muted)
+                        .child(format!("{} downloads", project.downloads))
+                        .into_any_element(),
+                ],
+                vec![install.into_any_element()],
+                p,
+            )
+        })
+        .collect::<Vec<_>>();
+    let (page, pages) = (view.catalog.page, view.catalog.pages);
+    let mut pager = Vec::new();
+    if pages > 1 {
+        if page > 1 {
+            pager.push(page_button(
+                "page-previous".into(),
+                "Previous".into(),
+                page - 1,
+                false,
+                p,
+                cx,
+            ));
+        }
+        let first = page.saturating_sub(2).min(pages.saturating_sub(4)).max(1);
+        for number in first..=pages.min(first + 4) {
+            pager.push(page_button(
+                format!("page-{number}").into(),
+                number.to_string(),
+                number,
+                number == page,
+                p,
+                cx,
+            ));
+        }
+        if page < pages {
+            pager.push(page_button(
+                "page-next".into(),
+                "Next".into(),
+                page + 1,
+                false,
+                p,
+                cx,
+            ));
+        }
+    }
     let heading = if modded {
         "Find mods on Modrinth"
     } else {
         "Find plugins on Modrinth"
     };
+    let shown = if view.catalog.shown.is_empty() {
+        "Most popular".to_string()
+    } else {
+        format!("Results for {}", view.catalog.shown)
+    };
+    let nothing = match &view.catalog.failure {
+        Some(failure) => Some((failure.clone(), p.warn)),
+        None => (results.is_empty() && !view.catalog.shown.is_empty())
+            .then(|| (format!("Nothing found for {}", view.catalog.shown), p.muted)),
+    }
+    .map(|(text, color)| {
+        div()
+            .id("modrinth-message")
+            .test_support()
+            .aria_label(text.clone())
+            .text_size(px(13.))
+            .text_color(color)
+            .child(text)
+    });
     card("modrinth-card", heading, p)
         .child(
             div()
-                .flex()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .id("modrinth-query")
-                        .test_support()
-                        .flex_1()
-                        .child(Input::new(&view.catalog.query).aria_label("Search Modrinth")),
-                )
-                .child(
-                    button("modrinth-search", "Search", IconName::Search, p)
-                        .bg(p.accent)
-                        .text_color(white())
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.search_modrinth(window, cx)),
-                        ),
-                ),
+                .id("modrinth-query")
+                .test_support()
+                .child(Input::new(&view.catalog.query).aria_label("Search Modrinth")),
         )
-        .children(results)
+        .child(
+            div()
+                .id("modrinth-heading")
+                .test_support()
+                .aria_label(shown.clone())
+                .text_size(px(13.))
+                .text_color(p.muted)
+                .child(shown),
+        )
+        .children(nothing)
+        .child(div().grid().grid_cols(2).gap(px(12.)).children(results))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .justify_center()
+                .gap(px(4.))
+                .children(pager),
+        )
         .into_any_element()
 }

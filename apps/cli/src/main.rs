@@ -681,11 +681,11 @@ async fn plugins_command(
             return Ok(());
         }
         Some(PluginAction::Search { query }) => {
-            let found = modrinth::search(home, sources, name, &query).await?;
-            if found.is_empty() {
+            let found = modrinth::search(home, sources, name, &query, 1).await?;
+            if found.projects.is_empty() {
                 println!("Nothing found for {query}");
             }
-            for project in found {
+            for project in found.projects {
                 let fit = if project.compatible {
                     "compatible"
                 } else {

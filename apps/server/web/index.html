@@ -280,14 +280,13 @@
     <button type="button" class="quiet" id="ask-cancel">Cancel</button>
   </form>
   <p class="message" id="plugins-message" role="status"></p>
-  <div class="card list" id="plugin-list"></div>
+  <div class="card tiles" id="plugin-list"></div>
   <form class="card section" id="modrinth-form">
     <h2 id="modrinth-title">Find plugins on Modrinth</h2>
-    <div class="row-form">
-      <input id="modrinth-query" placeholder="Search plugins" autocomplete="off" aria-label="Search Modrinth" required>
-      <button type="submit" id="modrinth-search">Search</button>
-    </div>
-    <div class="list" id="modrinth-results"></div>
+    <input id="modrinth-query" type="search" placeholder="Search plugins" autocomplete="off" aria-label="Search Modrinth">
+    <p class="muted" id="modrinth-heading">Most popular</p>
+    <div class="tiles" id="modrinth-results"></div>
+    <nav class="pager" id="modrinth-pages" aria-label="Pages"></nav>
   </form>
 </template>
 

@@ -51,8 +51,20 @@ pub fn modrinth() -> String {
         };
         vec![
             (
+                "/v2/search?query=&index=downloads&offset=20&limit=20&facets=%5B%5B%22project_type%3Aplugin%22%5D%2C%5B%22categories%3Apaper%22%2C%22categories%3Aspigot%22%2C%22categories%3Abukkit%22%5D%5D".into(),
+                br#"{"total_hits":45,"hits":[{"slug":"pagetwo","title":"Page Two Plugin","description":"Second page","downloads":3,"versions":["1.21.4"]}]}"#.to_vec(),
+            ),
+            (
                 "/v2/search".into(),
-                br#"{"hits":[{"slug":"essentialsx","title":"EssentialsX","description":"The essential plugin","downloads":1000,"versions":["1.21.4"]},{"slug":"oldplugin","title":"Old Plugin","description":"Old","downloads":5,"versions":["1.8.8"]}]}"#.to_vec(),
+                format!(r#"{{"total_hits":45,"hits":[{{"slug":"oldplugin","title":"Old Plugin","description":"Old","downloads":5,"versions":["1.8.8"]}},{{"slug":"essentialsx","title":"EssentialsX","description":"The essential plugin","downloads":1000,"icon_url":"{base}/icons/essentials.jpg","versions":["1.21.4"]}}]}}"#).into_bytes(),
+            ),
+            (
+                "/v2/project/P_ESS".into(),
+                format!(r#"{{"icon_url":"{base}/icons/essentials.jpg"}}"#).into_bytes(),
+            ),
+            (
+                "/icons/essentials.jpg".into(),
+                include_bytes!("../../assets/images/survival.jpg").to_vec(),
             ),
             (
                 format!("/v2/project/essentialsx/version?{PAPER_FILTER}"),

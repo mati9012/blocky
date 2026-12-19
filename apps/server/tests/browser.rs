@@ -644,6 +644,13 @@ async fn administrator_deletes_a_server_after_typing_its_name() {
     chrome.close().await.unwrap();
 }
 
+async fn js(page: &Page, script: &str) -> String {
+    let value: serde_json::Value = page.evaluate(script).await.unwrap().into_value().unwrap();
+    value
+        .as_str()
+        .map_or_else(|| value.to_string(), str::to_string)
+}
+
 async fn hidden(page: &Page, selector: &str) -> bool {
     let script = format!(
         "(() => {{ const node = document.querySelector('{selector}'); return !node || node.offsetParent === null; }})()"
@@ -722,14 +729,49 @@ async fn administrator_installs_and_updates_a_plugin_from_modrinth() {
     click(&page, "#server-survival").await;
     click(&page, "#nav-plugins").await;
     wait_for_text(&page, "#plugin-list", "No plugins yet").await;
-    fill(&page, "#modrinth-query", "essentials").await;
-    click(&page, "#modrinth-search").await;
+    wait_for_text(&page, "#modrinth-heading", "Most popular").await;
     wait_for_text(&page, "#found-0", "EssentialsX").await;
     wait_for_text(&page, "#found-0", "The essential plugin").await;
+    assert!(
+        js(&page, "document.querySelector('#found-0 img.icon').src")
+            .await
+            .ends_with("/icons/essentials.png")
+    );
+    assert_eq!(text(&page, "#found-1 .name").await, "Old Plugin");
+    assert_eq!(
+        js(&page, "document.querySelector('#found-1').className").await,
+        "addon off"
+    );
+    assert_eq!(text(&page, "#found-1 .icon").await, "O");
     assert_eq!(
         text(&page, "#found-1-install").await,
         "Not for this version"
     );
+    assert_eq!(
+        js(&page, "getComputedStyle(document.querySelector('#modrinth-results')).gridTemplateColumns.split(' ').length").await,
+        "2"
+    );
+    assert_eq!(
+        text(&page, "#modrinth-pages")
+            .await
+            .split_whitespace()
+            .collect::<Vec<_>>(),
+        ["1", "2", "3", "Next"]
+    );
+    click(&page, "#page-2").await;
+    wait_for_text(&page, "#found-0", "Page Two Plugin").await;
+    assert_eq!(
+        js(
+            &page,
+            "document.querySelector('#page-2').getAttribute('aria-current')"
+        )
+        .await,
+        "page"
+    );
+    assert_eq!(text(&page, "#page-previous").await, "Previous");
+    fill(&page, "#modrinth-query", "essentials").await;
+    wait_for_text(&page, "#modrinth-heading", "Results for essentials").await;
+    wait_for_text(&page, "#found-0", "EssentialsX").await;
     click(&page, "#found-0-install").await;
     wait_for_text(
         &page,
@@ -738,6 +780,12 @@ async fn administrator_installs_and_updates_a_plugin_from_modrinth() {
     )
     .await;
     wait_for_text(&page, "#plugin-1 .name", "Vault.jar").await;
+    assert!(
+        js(&page, "document.querySelector('#plugin-0 img.icon').src")
+            .await
+            .ends_with("/icons/essentials.png")
+    );
+    assert_eq!(text(&page, "#plugin-1 .icon").await, "V");
     rusqlite::Connection::open(home.join("blocky.db"))
         .unwrap()
         .execute(
@@ -804,7 +852,7 @@ async fn fabric_servers_show_mods_from_modrinth() {
         vec![
             (
                 "/v2/search".into(),
-                br#"{"hits":[{"slug":"sodium","title":"Sodium","description":"Fast rendering","downloads":9000,"versions":["1.21.4"]}]}"#.to_vec(),
+                br#"{"total_hits":2,"hits":[{"slug":"sodium","title":"Sodium","description":"Fast rendering","downloads":9000,"versions":["1.21.4"]}]}"#.to_vec(),
             ),
             (
                 "/v2/project/sodium/version?loaders=%5B%22fabric%22%5D&game_versions=%5B%221.21.4%22%5D".into(),
@@ -829,8 +877,6 @@ async fn fabric_servers_show_mods_from_modrinth() {
         text(&page, "#modrinth-title").await,
         "Find mods on Modrinth"
     );
-    fill(&page, "#modrinth-query", "sodium").await;
-    click(&page, "#modrinth-search").await;
     wait_for_text(&page, "#found-0", "Sodium").await;
     click(&page, "#found-0-install").await;
     wait_for_text(&page, "#plugins-message", "Installed sodium.jar").await;

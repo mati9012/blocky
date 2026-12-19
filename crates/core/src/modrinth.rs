@@ -13,7 +13,16 @@ pub struct Project {
     pub title: String,
     pub description: String,
     pub downloads: u64,
+    pub icon: Option<String>,
     pub compatible: bool,
+}
+
+pub const PAGE: u64 = 20;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Found {
+    pub projects: Vec<Project>,
+    pub pages: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -25,6 +34,7 @@ pub struct Update {
 #[derive(Deserialize)]
 struct Hits {
     hits: Vec<Hit>,
+    total_hits: u64,
 }
 
 #[derive(Deserialize)]
@@ -33,7 +43,13 @@ struct Hit {
     title: String,
     description: String,
     downloads: u64,
+    icon_url: Option<String>,
     versions: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Icon {
+    icon_url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -83,7 +99,8 @@ pub async fn search(
     sources: &Sources,
     server: &str,
     query: &str,
-) -> Result<Vec<Project>, Error> {
+    page: u64,
+) -> Result<Found, Error> {
     let found = plugin_server(home, server)?;
     let categories: Vec<String> = loaders(found.server_type)
         .iter()
@@ -95,15 +112,27 @@ pub async fn search(
         "project_type:plugin"
     };
     let facets = serde_json::to_string(&[vec![project_type.to_string()], categories])?;
+    let index = if query.is_empty() {
+        "downloads"
+    } else {
+        "relevance"
+    };
+    let offset = (page.max(1) - 1) * PAGE;
     let hits: Hits = client()?
         .get(format!("{}/v2/search", sources.modrinth))
-        .query(&[("query", query), ("limit", "20"), ("facets", &facets)])
+        .query(&[
+            ("query", query),
+            ("index", index),
+            ("offset", &offset.to_string()),
+            ("limit", &PAGE.to_string()),
+            ("facets", &facets),
+        ])
         .send()
         .await?
         .error_for_status()?
         .json()
         .await?;
-    Ok(hits
+    let mut projects: Vec<Project> = hits
         .hits
         .into_iter()
         .map(|hit| Project {
@@ -112,8 +141,37 @@ pub async fn search(
             title: hit.title,
             description: hit.description,
             downloads: hit.downloads,
+            icon: hit.icon_url.filter(|icon| !icon.is_empty()),
         })
-        .collect())
+        .collect();
+    projects.sort_by_key(|project| !project.compatible);
+    Ok(Found {
+        projects,
+        pages: hits.total_hits.div_ceil(PAGE),
+    })
+}
+
+pub async fn picture(url: &str) -> Result<Vec<u8>, Error> {
+    Ok(client()?
+        .get(url)
+        .send()
+        .await?
+        .error_for_status()?
+        .bytes()
+        .await?
+        .to_vec())
+}
+
+async fn icon(client: &reqwest::Client, sources: &Sources, project: &str) -> Option<String> {
+    let response = client
+        .get(format!("{}/v2/project/{project}", sources.modrinth))
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?;
+    let found: Icon = response.json().await.ok()?;
+    found.icon_url.filter(|icon| !icon.is_empty())
 }
 
 async fn latest(
@@ -147,6 +205,7 @@ async fn latest(
 
 async fn download(
     client: &reqwest::Client,
+    sources: &Sources,
     home: &Path,
     server: &str,
     version: &Version,
@@ -170,7 +229,15 @@ async fn download(
     let partial = folder.join(format!("{name}.part"));
     std::fs::write(&partial, &bytes)?;
     std::fs::rename(&partial, folder.join(&name))?;
-    crate::db::remember_download(home, server, &name, &version.project_id, &version.id)?;
+    let icon = icon(client, sources, &version.project_id).await;
+    crate::db::remember_download(
+        home,
+        server,
+        &name,
+        &version.project_id,
+        &version.id,
+        icon.as_deref(),
+    )?;
     Ok(name)
 }
 
@@ -185,7 +252,7 @@ pub async fn install(
     let mut pending = vec![latest(&client, sources, project, &found).await?];
     let mut installed = Vec::new();
     while let Some(version) = pending.pop() {
-        let name = download(&client, home, server, &version).await?;
+        let name = download(&client, sources, home, server, &version).await?;
         record(
             home,
             server,
@@ -266,7 +333,7 @@ pub async fn update(
     let folder = folder(home, server)?;
     let disabled = folder.join(format!("{file}{DISABLED}"));
     let was_disabled = disabled.is_file();
-    let name = download(&client, home, server, &newest).await?;
+    let name = download(&client, sources, home, server, &newest).await?;
     if name != file {
         crate::db::forget_download(home, server, file)?;
         let enabled = folder.join(file);
