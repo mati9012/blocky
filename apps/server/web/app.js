@@ -29,6 +29,7 @@ const ICONS = {
   "cpu": '<path d="M12 20v2"/><path d="M12 2v2"/><path d="M17 20v2"/><path d="M17 2v2"/><path d="M2 12h2"/><path d="M2 17h2"/><path d="M2 7h2"/><path d="M20 12h2"/><path d="M20 17h2"/><path d="M20 7h2"/><path d="M7 20v2"/><path d="M7 2v2"/><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
   "search": '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
   "file": '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/>',
+  "network": '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
   "clock": '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
 };
 
@@ -143,6 +144,7 @@ const PAGES = [
   ["files", "Files", "folder"],
   ["logs", "Logs", "scroll-text"],
   ["backups", "Backups", "database-backup"],
+  ["network", "Network", "network"],
   ["settings", "Settings", "settings"],
 ];
 const THUMBS = { paper: "survival", purpur: "survival", fabric: "modded", forge: "modded", neoforge: "modded", vanilla: "creative" };
@@ -988,6 +990,58 @@ async function showPlugins(name) {
   await refresh();
 }
 
+async function showNetwork(name) {
+  tab("network-tab");
+  const base = `/servers/${name}/network`;
+  const message = document.getElementById("network-message");
+  const say = (text, failed = false) => {
+    message.className = failed ? "message failed" : "message";
+    message.textContent = text;
+  };
+  const copying = (button, address) => {
+    button.hidden = !address;
+    button.onclick = async () => {
+      const copied = await navigator.clipboard?.writeText(address).then(() => true, () => false);
+      button.textContent = copied ? "Copied" : "Copy failed";
+    };
+  };
+  const refresh = async () => {
+    const addresses = await api(base);
+    document.getElementById("address-local").textContent = addresses.local;
+    document.getElementById("address-lan").textContent = addresses.lan || "Not connected to a network";
+    document.getElementById("port-input").value = addresses.port;
+    document.getElementById("forward-port").textContent = addresses.port;
+    copying(document.getElementById("copy-local"), addresses.local);
+    copying(document.getElementById("copy-lan"), addresses.lan);
+  };
+  const show = document.getElementById("public-show");
+  copying(document.getElementById("copy-public"), null);
+  show.addEventListener("click", async () => {
+    try {
+      const result = await api(`${base}/public`);
+      document.getElementById("address-public").textContent = result.address;
+      show.hidden = true;
+      copying(document.getElementById("copy-public"), result.address);
+    } catch (error) {
+      say(error.message, true);
+    }
+  });
+  document.getElementById("port-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      const result = await api(base, { port: Number(document.getElementById("port-input").value) }, "PUT");
+      say(result.message);
+      document.getElementById("address-public").textContent = "";
+      show.hidden = false;
+      copying(document.getElementById("copy-public"), null);
+    } catch (error) {
+      say(error.message, true);
+    }
+    await refresh();
+  });
+  await refresh();
+}
+
 function tab(template) {
   document.getElementById("tab").replaceChildren(icons(document.getElementById(template).content.cloneNode(true)));
 }
@@ -1051,7 +1105,7 @@ async function showServer(name, view = "overview", path = "") {
   if (view === "overview") return showOverview(server);
   const page = PAGES.find(([page]) => page === (view === "edit" ? "files" : view));
   document.getElementById("page-title").textContent = page ? page[1] : name;
-  const pages = { console: showConsole, settings: showSettings, logs: showLogs, files: showFiles, edit: showEditor, backups: showBackups, players: showPlayers, plugins: showPlugins };
+  const pages = { console: showConsole, settings: showSettings, logs: showLogs, files: showFiles, edit: showEditor, backups: showBackups, network: showNetwork, players: showPlayers, plugins: showPlugins };
   return pages[view]?.(name, path);
 }
 

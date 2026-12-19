@@ -60,7 +60,7 @@ button.danger { color: var(--bg); background: var(--warn); }
 .row-form { display: flex; flex-wrap: wrap; gap: 8px; }
 .row-form input { flex: 1 1 160px; }
 .entry select { width: auto; }
-:root[data-role="viewer"] :is(#server-actions, [id^="power-"], #hero-settings, #console-form, #whitelist-form, #plugin-upload, #backup-create, #auto-save, #modrinth-form, .entry button.small),
+:root[data-role="viewer"] :is(#server-actions, [id^="power-"], #hero-settings, #console-form, #whitelist-form, #plugin-upload, #backup-create, #auto-save, #modrinth-form, #port-form, .entry button.small:not(.keep)),
 :root:not([data-role="admin"]) :is(#new-server, .danger) { display: none !important; }
 button.ghost, button.quiet, a.button.quiet { color: var(--text); background: var(--track); border: 1px solid var(--line); opacity: 1; }
 button.ghost:hover, button.quiet:hover, a.button.quiet:hover { border-color: var(--strong); }
@@ -107,7 +107,7 @@ button.small:hover, a.small:hover { color: var(--text); background: var(--track)
 .user { flex: 1; color: var(--muted); text-decoration: none; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bell { position: relative; }
 .badge { position: absolute; top: 0; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--warn); color: var(--bg); font-size: 10px; font-weight: 800; line-height: 16px; }
-.badge[hidden] { display: none; }
+.badge[hidden], button[hidden] { display: none; }
 .menu { position: fixed; bottom: 16px; left: 256px; z-index: 10; width: 320px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
 .menu[hidden] { display: none; }
 .menu a { color: var(--strong); font-size: 13px; font-weight: 700; text-decoration: none; }

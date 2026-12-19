@@ -8,6 +8,7 @@ mod files;
 mod logs;
 mod metrics;
 mod nest;
+mod network;
 mod players;
 mod plugins;
 mod properties;
@@ -44,12 +45,13 @@ pub enum Page {
     Files,
     Logs,
     Backups,
+    Network,
     Properties,
 }
 
 impl Page {
     pub const WORKSPACE: [Page; 3] = [Page::Home, Page::Activity, Page::Settings];
-    pub const SERVER: [Page; 8] = [
+    pub const SERVER: [Page; 9] = [
         Page::Overview,
         Page::Console,
         Page::Players,
@@ -57,6 +59,7 @@ impl Page {
         Page::Files,
         Page::Logs,
         Page::Backups,
+        Page::Network,
         Page::Properties,
     ];
 
@@ -77,6 +80,7 @@ impl Page {
             Page::Files => "Files",
             Page::Logs => "Logs",
             Page::Backups => "Backups",
+            Page::Network => "Network",
         }
     }
 
@@ -93,6 +97,7 @@ impl Page {
             Page::Files => "nav-files",
             Page::Logs => "nav-logs",
             Page::Backups => "nav-backups",
+            Page::Network => "nav-network",
             Page::Properties => "nav-properties",
         }
     }
@@ -110,6 +115,7 @@ impl Page {
             Page::Files => IconName::Folder,
             Page::Logs => IconName::ScrollText,
             Page::Backups => IconName::DatabaseBackup,
+            Page::Network => IconName::Globe,
         }
     }
 }
@@ -142,6 +148,7 @@ pub struct Blocky {
     pub metrics: metrics::Metrics,
     pub roster: players::Roster,
     pub catalog: plugins::Catalog,
+    pub signpost: Option<network::Signpost>,
     pub feed: activity::Feed,
     pub finder: Option<search::Finder>,
     focus: FocusHandle,
@@ -189,6 +196,7 @@ impl Blocky {
             metrics: metrics::Metrics::new(home),
             roster: players::Roster::new(window, cx),
             catalog: plugins::Catalog::new(window, cx),
+            signpost: None,
             feed: activity::Feed::new(home),
             finder: None,
             focus,
@@ -209,6 +217,7 @@ impl Blocky {
                 self.open_plugins();
                 self.check_updates(window, cx);
             }
+            Page::Network => self.open_network(window, cx),
             Page::Properties => return self.open_editor(window, cx),
             Page::Create => return self.open_wizard(window, cx),
             _ => {}
@@ -631,6 +640,7 @@ impl Render for Blocky {
             (Page::Logs, _) => logs::render(self, &p, cx),
             (Page::Files, _) => files::render(self, &p, cx),
             (Page::Backups, _) => backups::render(self, &p, cx),
+            (Page::Network, _) => network::render(self, &p, cx),
             (Page::Players, _) => players::render(self, &p, cx),
             (Page::Plugins, _) => plugins::render(self, &p, cx),
         };

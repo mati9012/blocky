@@ -9,6 +9,7 @@ use crate::{MinecraftServer, RuntimeType, ServerId, ServerStatus, ServerType};
 pub const PAPER_API: &str = "https://fill.papermc.io";
 pub const MOJANG_API: &str = "https://piston-meta.mojang.com";
 pub const MODRINTH_API: &str = "https://api.modrinth.com";
+pub const IPIFY_API: &str = "https://api.ipify.org";
 pub(crate) const USER_AGENT: &str = concat!(
     "blocky/",
     env!("CARGO_PKG_VERSION"),
@@ -72,6 +73,10 @@ pub enum Error {
     InvalidPlayer(String),
     #[error("{0} is not answering on port {1}")]
     NotAnswering(String, u16),
+    #[error("port {0} is used by server {1}")]
+    PortTaken(u16, String),
+    #[error("port {0} is already in use on this computer")]
+    PortBusy(u16),
     #[error("stop server {0} first")]
     Running(String),
     #[error("back up every 1, 3, 6, 12 or 24 hours and keep at least 1 backup")]
@@ -93,6 +98,7 @@ pub struct Sources {
     pub paper: String,
     pub mojang: String,
     pub modrinth: String,
+    pub ipify: String,
 }
 
 impl Sources {
@@ -101,6 +107,7 @@ impl Sources {
             paper: base.into(),
             mojang: base.into(),
             modrinth: base.into(),
+            ipify: base.into(),
         }
     }
 }
@@ -111,6 +118,7 @@ impl Default for Sources {
             paper: PAPER_API.into(),
             mojang: MOJANG_API.into(),
             modrinth: MODRINTH_API.into(),
+            ipify: IPIFY_API.into(),
         }
     }
 }

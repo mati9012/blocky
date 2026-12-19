@@ -3,6 +3,7 @@ mod auth;
 mod backups;
 mod create;
 mod files;
+mod network;
 mod plugins;
 mod search;
 mod servers;
@@ -173,6 +174,7 @@ fn router(app: Shared) -> Router {
         .merge(backups::routes())
         .merge(stats::routes())
         .merge(plugins::routes())
+        .merge(network::routes())
         .merge(activity::routes())
         .merge(search::routes())
         .merge(users::routes())

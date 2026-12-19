@@ -271,6 +271,28 @@
   </form>
 </template>
 
+<template id="network-tab">
+  <section class="card section">
+    <h2>Join addresses</h2>
+    <p class="muted">Players type one of these in Minecraft under Multiplayer, Add Server.</p>
+    <div class="list">
+      <div class="entry"><span class="name">This computer</span><code class="grow" id="address-local"></code><button type="button" class="small keep" id="copy-local">Copy</button></div>
+      <div class="entry"><span class="name">Home network</span><code class="grow" id="address-lan"></code><button type="button" class="small keep" id="copy-lan">Copy</button></div>
+      <div class="entry"><span class="name">Internet</span><code class="grow" id="address-public"></code><button type="button" class="small keep" id="public-show">Show public address</button><button type="button" class="small keep" id="copy-public">Copy</button></div>
+    </div>
+    <p class="muted">Friends on the internet can join only after port <span id="forward-port"></span> is forwarded to this computer on your router.</p>
+  </section>
+  <form class="card section" id="port-form">
+    <h2>Minecraft port</h2>
+    <p class="muted">Stop the server before changing its port.</p>
+    <div class="row-form">
+      <input id="port-input" type="number" min="1" max="65535" aria-label="Minecraft port" required>
+      <button type="submit" id="port-save">Change port</button>
+    </div>
+  </form>
+  <p class="message" id="network-message" role="status"></p>
+</template>
+
 <template id="backups-tab">
   <div class="head">
     <p class="muted grow">A backup zips the whole server folder. Stop the server before creating or restoring one.</p>

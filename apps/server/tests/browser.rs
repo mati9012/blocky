@@ -757,3 +757,38 @@ async fn administrator_installs_and_updates_a_plugin_from_modrinth() {
     .await;
     chrome.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn administrator_sees_join_addresses_and_changes_the_port() {
+    let home = home("browser-network");
+    add_server(&home, "survival");
+    std::fs::write(
+        home.join("servers/survival/server/server.properties"),
+        "server-port=25795\n",
+    )
+    .unwrap();
+    let api = common::serve_routes(|_| vec![("/".into(), b"203.0.113.7".to_vec())]);
+    let panel = Panel::start_with(&home, &api);
+    create_admin(&panel).await;
+    let mut chrome = browser(&home).await;
+    let page = chrome.new_page(panel.url.as_str()).await.unwrap();
+    fill(&page, "#login-username", "admin").await;
+    fill(&page, "#login-password", PASSWORD).await;
+    click(&page, "#login-submit").await;
+    click(&page, "#server-survival").await;
+    click(&page, "#nav-network").await;
+    wait_for_text(&page, "#address-local", "127.0.0.1:25795").await;
+    assert_eq!(text(&page, "#forward-port").await, "25795");
+    click(&page, "#public-show").await;
+    wait_for_text(&page, "#address-public", "203.0.113.7:25795").await;
+    page.evaluate("document.getElementById('port-input').value = ''")
+        .await
+        .unwrap();
+    fill(&page, "#port-input", "25796").await;
+    click(&page, "#port-save").await;
+    wait_for_text(&page, "#network-message", "Port changed to 25796").await;
+    wait_for_text(&page, "#address-local", "127.0.0.1:25796").await;
+    assert!(!hidden(&page, "#public-show").await);
+    assert!(hidden(&page, "#copy-public").await);
+    chrome.close().await.unwrap();
+}

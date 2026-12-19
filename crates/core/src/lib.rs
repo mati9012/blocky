@@ -10,6 +10,7 @@ pub mod files;
 pub mod java;
 pub mod logs;
 pub mod modrinth;
+pub mod network;
 pub mod players;
 pub mod plugins;
 pub mod process;

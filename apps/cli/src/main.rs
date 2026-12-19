@@ -5,7 +5,7 @@ use blocky_core::backups::Schedule;
 use blocky_core::files::{self, Transfer};
 use blocky_core::servers::{self, GameSettings, NewServer, Sources};
 use blocky_core::{ServerStatus, ServerType};
-use blocky_core::{backups, logs, modrinth, plugins, properties, stats};
+use blocky_core::{backups, logs, modrinth, network, plugins, properties, stats};
 use clap::{Parser, Subcommand, ValueEnum};
 
 mod service;
@@ -93,6 +93,14 @@ enum Command {
         name: String,
         #[command(subcommand)]
         action: Option<PluginAction>,
+    },
+    #[command(about = "Show the addresses players join with, or change the server port")]
+    Network {
+        name: String,
+        #[arg(long, help = "Change the Minecraft port; the server must be stopped")]
+        port: Option<u16>,
+        #[arg(long, help = "Also ask api.ipify.org for the public address")]
+        public: bool,
     },
     #[command(about = "List the players online on a running server")]
     Players { name: String },
@@ -446,6 +454,24 @@ async fn run(
         Command::Files { name, path, action } => files_command(home, &name, &path, action)?,
         Command::Backups { name, action } => backups_command(home, &name, action)?,
         Command::Plugins { name, action } => plugins_command(home, sources, &name, action).await?,
+        Command::Network { name, port, public } => {
+            if let Some(port) = port {
+                network::set_port(home, &name, port)?;
+                println!("Port changed to {port}");
+            }
+            let addresses = network::addresses(home, &name)?;
+            println!("Local: {}", addresses.local);
+            match addresses.lan {
+                Some(lan) => println!("LAN: {lan}"),
+                None => println!("LAN: not connected"),
+            }
+            if public {
+                println!(
+                    "Public: {}",
+                    network::public_address(home, sources, &name).await?
+                );
+            }
+        }
         Command::Players { name } => {
             let port = stats::port(home, &name)?;
             let Some(players) = stats::ping(port) else {
