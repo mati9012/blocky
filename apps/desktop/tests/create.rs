@@ -23,6 +23,22 @@ fn fake_api() -> String {
         ),
         ("/paper.jar".into(), b"paper-jar".to_vec()),
         (
+            "/v2/versions/game".into(),
+            br#"[{"version":"1.21.4","stable":true}]"#.to_vec(),
+        ),
+        (
+            "/v2/versions/loader".into(),
+            br#"[{"version":"0.16.10","stable":true}]"#.to_vec(),
+        ),
+        (
+            "/v2/versions/installer".into(),
+            br#"[{"version":"1.0.1","stable":true}]"#.to_vec(),
+        ),
+        (
+            "/v2/versions/loader/1.21.4/0.16.10/1.0.1/server/jar".into(),
+            b"fabric-jar".to_vec(),
+        ),
+        (
             "/mc/game/version_manifest_v2.json".into(),
             format!(
                 r#"{{"versions":[{{"id":"1.20.1","type":"release","url":"{base}/1.20.1.json"}}]}}"#
@@ -212,4 +228,19 @@ fn bento_create_button_opens_wizard(cx: &mut TestAppContext) {
     click(cx, window, &["create-server"]);
     assert_eq!(cx.read(|cx| view.read(cx).page), Page::Create);
     assert!(label(cx, window, "create-submit").is_some());
+}
+
+#[gpui_kit::test]
+fn wizard_creates_a_fabric_server(cx: &mut TestAppContext) {
+    let home = home("fabric");
+    let (window, view) = open(cx, Look::Nest, &home);
+    click(cx, window, &["create-server-empty", "type-fabric"]);
+    assert_eq!(version(cx, &view).as_deref(), Some("1.21.4"));
+    type_name(cx, window, "modded");
+    click(cx, window, &["create-eula", "create-submit"]);
+    assert_eq!(cx.read(|cx| view.read(cx).page), Page::Overview);
+    assert_eq!(
+        std::fs::read(home.join("servers/modded/server/server.jar")).unwrap(),
+        b"fabric-jar"
+    );
 }

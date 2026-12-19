@@ -158,3 +158,23 @@ async fn explains_what_blocks_creation() {
         401
     );
 }
+
+#[tokio::test]
+async fn creates_a_fabric_server() {
+    let home = home("create-fabric");
+    let panel = Panel::start_with(&home, &fake_api());
+    let admin = create_admin(&panel).await;
+    assert_eq!(
+        get(&admin, &panel, "/versions?type=fabric").await,
+        json!(["1.21.4"])
+    );
+    let mut body = form("modded", "1.21.4");
+    body["type"] = json!("fabric");
+    assert_eq!(create(&admin, &panel, body).await.0, 202);
+    let server = settle(&admin, &panel, "modded").await;
+    assert_eq!(server["type"], "fabric");
+    assert_eq!(
+        std::fs::read(home.join("servers/modded/server/server.jar")).unwrap(),
+        b"fabric-jar"
+    );
+}

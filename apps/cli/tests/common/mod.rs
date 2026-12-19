@@ -14,6 +14,7 @@ pub struct Running {
     pub child: Child,
     pub stdin: ChildStdin,
     pub output: Lines<BufReader<ChildStdout>>,
+    pub started: Vec<String>,
 }
 
 impl Running {
@@ -33,8 +34,9 @@ impl Running {
             child,
             stdin,
             output,
+            started: Vec::new(),
         };
-        running.wait_for("Done (");
+        running.started = running.wait_for("Done (");
         running
     }
 

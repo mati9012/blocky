@@ -120,6 +120,22 @@ pub fn fake_api() -> String {
             ),
             ("/paper.jar".into(), b"paper-jar".to_vec()),
             (
+                "/v2/versions/game".into(),
+                br#"[{"version":"1.21.4","stable":true}]"#.to_vec(),
+            ),
+            (
+                "/v2/versions/loader".into(),
+                br#"[{"version":"0.16.10","stable":true}]"#.to_vec(),
+            ),
+            (
+                "/v2/versions/installer".into(),
+                br#"[{"version":"1.0.1","stable":true}]"#.to_vec(),
+            ),
+            (
+                "/v2/versions/loader/1.21.4/0.16.10/1.0.1/server/jar".into(),
+                b"fabric-jar".to_vec(),
+            ),
+            (
                 "/mc/game/version_manifest_v2.json".into(),
                 format!(
                     r#"{{"versions":[{{"id":"1.21.4","type":"release","url":"{base}/1.21.4.json"}}]}}"#

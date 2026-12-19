@@ -288,6 +288,11 @@ enum ServerCommand {
             help = "Accept the Minecraft EULA: https://aka.ms/MinecraftEULA"
         )]
         accept_eula: bool,
+        #[arg(
+            long,
+            help = "Java that runs the Forge or NeoForge installer [default: $JAVA_HOME/bin/java, then java]"
+        )]
+        java: Option<PathBuf>,
     },
     #[command(about = "Delete a server with its files, backups, stats and activity")]
     Rm {
@@ -300,14 +305,23 @@ enum ServerCommand {
 #[derive(Clone, Copy, ValueEnum)]
 enum Kind {
     Paper,
+    Purpur,
     Vanilla,
+    Fabric,
+    Forge,
+    #[value(name = "neoforge")]
+    NeoForge,
 }
 
 impl Kind {
     fn server_type(self) -> ServerType {
         match self {
             Kind::Paper => ServerType::Paper,
+            Kind::Purpur => ServerType::Purpur,
             Kind::Vanilla => ServerType::Vanilla,
+            Kind::Fabric => ServerType::Fabric,
+            Kind::Forge => ServerType::Forge,
+            Kind::NeoForge => ServerType::NeoForge,
         }
     }
 }
@@ -364,6 +378,7 @@ async fn run(
                     kind,
                     memory,
                     accept_eula: _,
+                    java,
                 },
         } => {
             let server_type = kind.server_type();
@@ -376,6 +391,7 @@ async fn run(
                     server_type,
                     memory_mb: memory,
                     settings: GameSettings::default(),
+                    java: blocky_core::java::find(java),
                 },
             )
             .await?;

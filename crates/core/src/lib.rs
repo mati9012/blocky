@@ -8,6 +8,7 @@ pub mod backups;
 pub mod db;
 pub mod files;
 pub mod java;
+mod loaders;
 pub mod logs;
 pub mod modrinth;
 pub mod network;

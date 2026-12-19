@@ -16,9 +16,13 @@ use gpui_kit::{
 use crate::{Blocky, Page, Palette};
 
 const MEMORY_GB: [u32; 6] = [2, 4, 6, 8, 12, 16];
-const TYPES: [(ServerType, &str); 2] = [
+const TYPES: [(ServerType, &str); 6] = [
     (ServerType::Paper, "Paper"),
+    (ServerType::Purpur, "Purpur"),
     (ServerType::Vanilla, "Vanilla"),
+    (ServerType::Fabric, "Fabric"),
+    (ServerType::Forge, "Forge"),
+    (ServerType::NeoForge, "NeoForge"),
 ];
 const GAMEMODES: [(Gamemode, &str); 4] = [
     (Gamemode::Survival, "Survival"),
@@ -156,6 +160,7 @@ impl Blocky {
             server_type: wizard.server_type,
             memory_mb: wizard.memory_gb * 1024,
             settings: wizard.settings,
+            java: self.supervisor.java.clone(),
         };
         wizard.busy = true;
         wizard.error = None;

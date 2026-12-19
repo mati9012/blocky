@@ -10,6 +10,17 @@ fn main() -> ExitCode {
         eprintln!("openjdk version \"{version}\" 2024-01-16");
         return ExitCode::SUCCESS;
     }
+    if args.iter().any(|arg| arg == "--installServer") {
+        let target = std::fs::read_to_string("installer.jar").unwrap_or_default();
+        if target.is_empty() {
+            return ExitCode::FAILURE;
+        }
+        std::fs::create_dir_all(&target).unwrap();
+        for file in ["unix_args.txt", "win_args.txt"] {
+            std::fs::write(format!("{target}/{file}"), "-jar loader.jar").unwrap();
+        }
+        return ExitCode::SUCCESS;
+    }
     println!("args: {}", args.join(" "));
     println!(
         "eula: {}",

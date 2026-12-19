@@ -123,6 +123,7 @@ pub async fn create(
         server_type: form.server_type,
         memory_mb: form.memory_mb,
         settings: form.settings,
+        java: app.supervisor.lock().expect("supervisor lock").java.clone(),
     };
     let task = app.clone();
     tokio::spawn(async move {

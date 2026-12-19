@@ -25,7 +25,9 @@ pub fn launch(home: &Path, name: &str, java: &Path) -> Result<ServerProcess, Err
     let lease = claim(home, name)?;
     let mut child = Command::new(java)
         .arg(format!("-Xmx{}M", server.memory_mb))
-        .args(["-jar", "server.jar", "nogui"])
+        .args(crate::loaders::launch_arguments(
+            &server.directory.join("server"),
+        ))
         .current_dir(server.directory.join("server"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

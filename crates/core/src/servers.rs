@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use serde::Deserialize;
@@ -10,6 +10,11 @@ pub const PAPER_API: &str = "https://fill.papermc.io";
 pub const MOJANG_API: &str = "https://piston-meta.mojang.com";
 pub const MODRINTH_API: &str = "https://api.modrinth.com";
 pub const IPIFY_API: &str = "https://api.ipify.org";
+pub const PURPUR_API: &str = "https://api.purpurmc.org";
+pub const FABRIC_API: &str = "https://meta.fabricmc.net";
+pub const FORGE_FILES: &str = "https://files.minecraftforge.net";
+pub const FORGE_MAVEN: &str = "https://maven.minecraftforge.net";
+pub const NEOFORGE_MAVEN: &str = "https://maven.neoforged.net";
 pub(crate) const USER_AGENT: &str = concat!(
     "blocky/",
     env!("CARGO_PKG_VERSION"),
@@ -37,6 +42,8 @@ pub enum Error {
         needed: u32,
         found: u32,
     },
+    #[error("installing the mod loader for Minecraft {0} failed")]
+    InstallFailed(String),
     #[error("server {0} crashed ({1})")]
     Crashed(String, std::process::ExitStatus),
     #[error("{key}={value} is invalid: expected {expected}")]
@@ -99,6 +106,11 @@ pub struct Sources {
     pub mojang: String,
     pub modrinth: String,
     pub ipify: String,
+    pub purpur: String,
+    pub fabric: String,
+    pub forge_files: String,
+    pub forge_maven: String,
+    pub neoforge: String,
 }
 
 impl Sources {
@@ -108,6 +120,11 @@ impl Sources {
             mojang: base.into(),
             modrinth: base.into(),
             ipify: base.into(),
+            purpur: base.into(),
+            fabric: base.into(),
+            forge_files: base.into(),
+            forge_maven: base.into(),
+            neoforge: base.into(),
         }
     }
 }
@@ -119,6 +136,11 @@ impl Default for Sources {
             mojang: MOJANG_API.into(),
             modrinth: MODRINTH_API.into(),
             ipify: IPIFY_API.into(),
+            purpur: PURPUR_API.into(),
+            fabric: FABRIC_API.into(),
+            forge_files: FORGE_FILES.into(),
+            forge_maven: FORGE_MAVEN.into(),
+            neoforge: NEOFORGE_MAVEN.into(),
         }
     }
 }
@@ -129,6 +151,7 @@ pub struct NewServer {
     pub server_type: ServerType,
     pub memory_mb: u32,
     pub settings: GameSettings,
+    pub java: PathBuf,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -253,8 +276,14 @@ pub async fn create(
         return Err(Error::AlreadyExists(new.name));
     }
     let client = reqwest::Client::builder().user_agent(USER_AGENT).build()?;
-    let url = jar_url(&client, sources, new.server_type, &new.version).await?;
-    let jar = client
+    let download = match new.server_type {
+        ServerType::Paper | ServerType::Vanilla => crate::loaders::Download::Jar(
+            jar_url(&client, sources, new.server_type, &new.version).await?,
+        ),
+        other => crate::loaders::download(&client, sources, other, &new.version).await?,
+    };
+    let (crate::loaders::Download::Jar(url) | crate::loaders::Download::Installer(url)) = &download;
+    let bytes = client
         .get(url)
         .send()
         .await?
@@ -264,7 +293,25 @@ pub async fn create(
     for folder in ["server", "backups", "logs"] {
         tokio::fs::create_dir_all(directory.join(folder)).await?;
     }
-    tokio::fs::write(directory.join("server").join("server.jar"), jar).await?;
+    let folder = directory.join("server");
+    match download {
+        crate::loaders::Download::Jar(_) => {
+            tokio::fs::write(folder.join("server.jar"), bytes).await?
+        }
+        crate::loaders::Download::Installer(_) => {
+            let (java, version) = (new.java.clone(), new.version.clone());
+            let target = folder.clone();
+            let installed = tokio::task::spawn_blocking(move || {
+                crate::loaders::install(&target, &bytes, &java, &version)
+            })
+            .await
+            .map_err(std::io::Error::other)?;
+            if let Err(error) = installed {
+                let _ = tokio::fs::remove_dir_all(&directory).await;
+                return Err(error);
+            }
+        }
+    }
     tokio::fs::write(directory.join("server").join("eula.txt"), "eula=true\n").await?;
     tokio::fs::write(
         directory.join("server").join("server.properties"),
@@ -307,7 +354,9 @@ pub async fn start(home: &Path, name: &str, java: &Path) -> Result<(), Error> {
         crate::activity::record(home, name, crate::activity::Kind::Started, "Started");
         let mut child = tokio::process::Command::new(java)
             .arg(format!("-Xmx{}M", server.memory_mb))
-            .args(["-jar", "server.jar", "nogui"])
+            .args(crate::loaders::launch_arguments(
+                &server.directory.join("server"),
+            ))
             .current_dir(server.directory.join("server"))
             .stdin(Stdio::piped())
             .spawn()?;
@@ -446,7 +495,7 @@ pub async fn versions(sources: &Sources, server_type: ServerType) -> Result<Vec<
                 .map(|entry| entry.id)
                 .collect())
         }
-        other => Err(Error::Unsupported(other)),
+        other => crate::loaders::versions(&client, sources, other).await,
     }
 }
 
