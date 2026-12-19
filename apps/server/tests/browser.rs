@@ -840,3 +840,66 @@ async fn fabric_servers_show_mods_from_modrinth() {
     );
     chrome.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn turning_on_two_factor_adds_a_code_step_to_sign_in() {
+    let home = home("browser-two-factor");
+    let panel = Panel::start(&home);
+    create_admin(&panel).await;
+    let mut chrome = browser(&home).await;
+    let page = chrome.new_page(panel.url.as_str()).await.unwrap();
+    fill(&page, "#login-username", "admin").await;
+    fill(&page, "#login-password", PASSWORD).await;
+    click(&page, "#login-submit").await;
+    wait_for_text(&page, "#user-name", "admin").await;
+    click(&page, "#user-name").await;
+    wait_for_text(
+        &page,
+        "#two-factor-state",
+        "Off: signing in needs only your password.",
+    )
+    .await;
+    click(&page, "#two-factor-start").await;
+    let secret = text(&page, "#two-factor-secret").await;
+    assert!(page.find_element("#two-factor-qr svg").await.is_ok());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    fill(
+        &page,
+        "#two-factor-code",
+        &blocky_server::totp::code(&secret, now).unwrap(),
+    )
+    .await;
+    click(&page, "#two-factor-confirm").await;
+    wait_for_text(&page, "#two-factor-message", "Two-factor sign-in is on").await;
+    wait_for_text(
+        &page,
+        "#two-factor-state",
+        "On: signing in asks for a code from your authenticator app.",
+    )
+    .await;
+    assert!(hidden(&page, "#two-factor-start").await);
+    click(&page, "#logout").await;
+    fill(&page, "#login-username", "admin").await;
+    fill(&page, "#login-password", PASSWORD).await;
+    assert!(hidden(&page, "#login-code").await);
+    click(&page, "#login-submit").await;
+    wait_for_text(
+        &page,
+        "#form-error",
+        "Enter the 6-digit code from your authenticator app",
+    )
+    .await;
+    assert!(!hidden(&page, "#login-code").await);
+    fill(
+        &page,
+        "#login-code",
+        &blocky_server::totp::code(&secret, now).unwrap(),
+    )
+    .await;
+    click(&page, "#login-submit").await;
+    wait_for_text(&page, "#user-name", "admin").await;
+    chrome.close().await.unwrap();
+}

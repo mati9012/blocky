@@ -15,7 +15,7 @@ use crate::{MinecraftServer, ServerId, ServerStatus};
 const HEARTBEAT: Duration = Duration::from_secs(5);
 const STALE_SECONDS: i64 = 15;
 
-const MIGRATIONS: [&str; 7] = [
+const MIGRATIONS: [&str; 8] = [
     "CREATE TABLE servers (
     name TEXT PRIMARY KEY,
     version TEXT NOT NULL,
@@ -65,6 +65,7 @@ ALTER TABLE servers ADD COLUMN backup_keep INTEGER",
     version TEXT NOT NULL,
     PRIMARY KEY (server, file)
 )",
+    "ALTER TABLE users ADD COLUMN totp_secret TEXT",
 ];
 
 pub fn open(home: &Path) -> Result<Connection, Error> {

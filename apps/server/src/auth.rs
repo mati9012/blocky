@@ -85,6 +85,7 @@ pub struct Account {
     pub id: i64,
     pub name: String,
     pub role: Role,
+    pub two_factor: bool,
 }
 
 fn account(row: &rusqlite::Row) -> rusqlite::Result<Account> {
@@ -92,6 +93,7 @@ fn account(row: &rusqlite::Row) -> rusqlite::Result<Account> {
         id: row.get(0)?,
         name: row.get(1)?,
         role: Role::parse(&row.get::<_, String>(2)?),
+        two_factor: row.get(3)?,
     })
 }
 
@@ -114,7 +116,9 @@ pub fn create_user(home: &Path, username: &str, password: &str, role: Role) -> R
 
 pub fn users(home: &Path) -> Result<Vec<Account>, Error> {
     let db = open(home)?;
-    let mut query = db.prepare("SELECT id, username, role FROM users ORDER BY username")?;
+    let mut query = db.prepare(
+        "SELECT id, username, role, totp_secret IS NOT NULL FROM users ORDER BY username",
+    )?;
     let accounts = query.query_map([], account)?.collect::<Result<_, _>>()?;
     Ok(accounts)
 }
@@ -122,7 +126,7 @@ pub fn users(home: &Path) -> Result<Vec<Account>, Error> {
 pub fn user(home: &Path, id: i64) -> Result<Option<Account>, Error> {
     Ok(open(home)?
         .query_row(
-            "SELECT id, username, role FROM users WHERE id = ?1",
+            "SELECT id, username, role, totp_secret IS NOT NULL FROM users WHERE id = ?1",
             [id],
             account,
         )
@@ -167,6 +171,22 @@ pub fn set_password(home: &Path, id: i64, password: &str, keep: Option<&str>) ->
     Ok(())
 }
 
+pub fn totp_secret(home: &Path, id: i64) -> Result<Option<String>, Error> {
+    Ok(
+        open(home)?.query_row("SELECT totp_secret FROM users WHERE id = ?1", [id], |row| {
+            row.get(0)
+        })?,
+    )
+}
+
+pub fn set_totp_secret(home: &Path, id: i64, secret: Option<&str>) -> Result<(), Error> {
+    open(home)?.execute(
+        "UPDATE users SET totp_secret = ?1 WHERE id = ?2",
+        params![secret, id],
+    )?;
+    Ok(())
+}
+
 pub fn remove_user(home: &Path, id: i64) -> Result<(), Error> {
     let db = open(home)?;
     db.execute("DELETE FROM sessions WHERE user_id = ?1", [id])?;
@@ -203,7 +223,7 @@ pub fn start_session(home: &Path, user: i64) -> Result<String, Error> {
 pub fn session_user(home: &Path, token: &str) -> Result<Option<Account>, Error> {
     Ok(open(home)?
         .query_row(
-            "SELECT users.id, users.username, users.role FROM sessions JOIN users ON users.id = sessions.user_id
+            "SELECT users.id, users.username, users.role, users.totp_secret IS NOT NULL FROM sessions JOIN users ON users.id = sessions.user_id
              WHERE sessions.token_hash = ?1 AND sessions.expires_at > ?2",
             params![token_hash(token), now()],
             account,

@@ -9,6 +9,7 @@ mod search;
 mod servers;
 mod settings;
 mod stats;
+pub mod totp;
 mod users;
 
 use std::collections::HashMap;
@@ -43,6 +44,7 @@ struct App {
     setup_code: Mutex<Option<String>>,
     limiter: auth::Limiter,
     secure: bool,
+    pending_totp: Mutex<HashMap<i64, String>>,
 }
 
 pub struct Tls {
@@ -115,6 +117,7 @@ pub async fn serve(
         setup_code: Mutex::new(code),
         limiter: auth::Limiter::default(),
         secure: rustls.is_some(),
+        pending_totp: Mutex::new(HashMap::new()),
     });
     let polling = tokio::spawn(poll(app.clone()));
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
@@ -318,6 +321,7 @@ async fn status(State(app): State<Shared>, headers: HeaderMap) -> Result<Respons
         "setup": setup,
         "user": user.as_ref().map(|account| &account.name),
         "role": user.as_ref().map(|account| account.role),
+        "two_factor": user.as_ref().is_some_and(|account| account.two_factor),
     }))
     .into_response())
 }
@@ -366,6 +370,8 @@ async fn setup(
 struct Login {
     username: String,
     password: String,
+    #[serde(default)]
+    code: String,
 }
 
 async fn login(
@@ -388,6 +394,15 @@ async fn login(
     let Some(user) = user else {
         return Err(fail(StatusCode::UNAUTHORIZED, "Wrong username or password"));
     };
+    if let Some(secret) = auth::totp_secret(&app.home, user)? {
+        if form.code.trim().is_empty() {
+            let asked = json!({ "error": "Enter the 6-digit code from your authenticator app", "two_factor": true });
+            return Ok((StatusCode::UNAUTHORIZED, Json(asked)).into_response());
+        }
+        if !totp::accepts(&secret, &form.code) {
+            return Err(fail(StatusCode::UNAUTHORIZED, "Wrong code"));
+        }
+    }
     let token = auth::start_session(&app.home, user)?;
     Ok(signed_in(&app, &token, username))
 }

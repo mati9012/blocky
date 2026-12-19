@@ -28,6 +28,7 @@
     <h1>Sign in</h1>
     <label>Username<input id="login-username" autocomplete="username" required></label>
     <label>Password<input id="login-password" type="password" autocomplete="current-password" required></label>
+    <label id="login-code-row" hidden>Authenticator code<input id="login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>
     <p class="error" id="form-error" role="alert"></p>
     <button id="login-submit" type="submit">Sign in</button>
   </form>
@@ -44,7 +45,7 @@
       <div class="nav" id="nav"></div>
       <div class="grow"></div>
       <div class="footer">
-        <a class="user" id="user-name" href="#/account" title="Change password"></a>
+        <a class="user" id="user-name" href="#/account" title="Account"></a>
         <div class="bell">
           <button type="button" class="icon-button" id="bell" aria-label="Notifications" aria-expanded="false"><i data-icon="bell"></i><span class="badge" id="bell-count" hidden></span></button>
           <div class="card menu" id="bell-menu" hidden>
@@ -127,6 +128,25 @@
     <div><button type="submit" id="password-submit">Change password</button></div>
     <p class="message" id="password-message" role="status"></p>
   </form>
+  <div class="head">
+    <h1>Two-factor sign-in</h1>
+  </div>
+  <section class="card section" id="two-factor">
+    <p class="muted" id="two-factor-state"></p>
+    <div><button type="button" id="two-factor-start" hidden>Turn on</button></div>
+    <form class="section" id="two-factor-setup" hidden>
+      <p class="muted">Scan the code with an authenticator app, or type the key by hand, then enter the 6 digits it shows.</p>
+      <div class="qr" id="two-factor-qr"></div>
+      <code id="two-factor-secret"></code>
+      <label>Code<input id="two-factor-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+      <div><button type="submit" id="two-factor-confirm">Confirm</button></div>
+    </form>
+    <form class="section" id="two-factor-off" hidden>
+      <label>Password<input id="two-factor-password" type="password" autocomplete="current-password" required></label>
+      <div><button type="submit" id="two-factor-stop">Turn off</button></div>
+    </form>
+    <p class="message" id="two-factor-message" role="status"></p>
+  </section>
 </template>
 
 <template id="activity-view">

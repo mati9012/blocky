@@ -107,9 +107,8 @@ button.small:hover, a.small:hover { color: var(--text); background: var(--track)
 .user { flex: 1; color: var(--muted); text-decoration: none; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bell { position: relative; }
 .badge { position: absolute; top: 0; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--warn); color: var(--bg); font-size: 10px; font-weight: 800; line-height: 16px; }
-.badge[hidden], button[hidden] { display: none; }
+[hidden] { display: none !important; }
 .menu { position: fixed; bottom: 16px; left: 256px; z-index: 10; width: 320px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
-.menu[hidden] { display: none; }
 .menu a { color: var(--strong); font-size: 13px; font-weight: 700; text-decoration: none; }
 .event { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; font-size: 14px; }
 .event > svg.icon { color: var(--strong); }
@@ -122,6 +121,8 @@ button.small:hover, a.small:hover { color: var(--text); background: var(--track)
 .head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .actions { display: flex; gap: 12px; flex-wrap: wrap; }
 .section { display: flex; flex-direction: column; gap: 12px; }
+.qr svg { width: 200px; height: 200px; background: #fff; padding: 8px; border-radius: 8px; }
+#two-factor-secret { font-size: 15px; letter-spacing: 1px; word-break: break-all; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
 .empty { padding: 20px; color: var(--muted); margin: 0; }
 
@@ -207,7 +208,6 @@ button.small:hover, a.small:hover { color: var(--text); background: var(--track)
 .crumbs a:hover, .crumbs a:last-child { color: var(--text); }
 .crumbs span { color: var(--muted); }
 .ask { display: flex; gap: 12px; align-items: center; padding: 12px 16px; }
-.ask[hidden], .ask input[hidden] { display: none; }
 .ask input { flex: 1; }
 .ask span { font-weight: 600; }
 .drop.over { outline: 2px dashed var(--accent); outline-offset: 4px; }

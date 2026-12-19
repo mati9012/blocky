@@ -61,7 +61,7 @@ async function api(path, body, method = "POST") {
   };
   const response = await fetch(`/api/v1${path}`, options);
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || response.statusText);
+  if (!response.ok) throw Object.assign(new Error(data.error || response.statusText), { data });
   return data;
 }
 
@@ -99,10 +99,17 @@ function showSetup() {
 
 function showLogin() {
   show("login-view");
-  form("login-form", () => api("/login", {
-    username: value("login-username"),
-    password: value("login-password"),
-  }));
+  form("login-form", async () => {
+    try {
+      await api("/login", { username: value("login-username"), password: value("login-password"), code: value("login-code") });
+    } catch (error) {
+      if (error.data?.two_factor) {
+        document.getElementById("login-code-row").hidden = false;
+        document.getElementById("login-code").focus();
+      }
+      throw error;
+    }
+  });
 }
 
 const LABELS = {
@@ -189,6 +196,10 @@ async function showUsers() {
         const password = await ask(`New password for ${user.name}`, "", "Set password");
         if (password) attempt(() => api(`/users/${user.id}`, { password }, "PUT"));
       });
+      const twoFactor = element("button", { type: "button", className: "small", id: `two-factor-${user.name}`, textContent: "Turn off 2FA", hidden: !user.two_factor });
+      twoFactor.addEventListener("click", async () => {
+        if (await ask(`Turn off two-factor sign-in for ${user.name}?`, null, "Turn off")) attempt(() => api(`/users/${user.id}`, { two_factor: false }, "PUT"));
+      });
       const remove = element("button", { type: "button", className: "small", id: `remove-${user.name}`, textContent: "Delete" });
       remove.addEventListener("click", async () => {
         if (await ask(`Delete ${user.name}? They are signed out at once.`, null, "Delete")) attempt(() => api(`/users/${user.id}`, {}, "DELETE"));
@@ -196,7 +207,7 @@ async function showUsers() {
       return element("div", { className: "entry", id: `user-${user.name}` }, [
         icon("users"),
         element("span", { className: "name", textContent: user.name }),
-        select, reset, remove,
+        select, reset, twoFactor, remove,
       ]);
     }));
   };
@@ -211,9 +222,55 @@ async function showUsers() {
   await fill();
 }
 
+async function showTwoFactor() {
+  const message = document.getElementById("two-factor-message");
+  const setup = document.getElementById("two-factor-setup");
+  const off = document.getElementById("two-factor-off");
+  const start = document.getElementById("two-factor-start");
+  const say = (text, failed = false) => {
+    message.className = failed ? "message failed" : "message";
+    message.textContent = text;
+  };
+  const refresh = async () => {
+    const on = (await api("/status")).two_factor;
+    document.getElementById("two-factor-state").textContent = on
+      ? "On: signing in asks for a code from your authenticator app."
+      : "Off: signing in needs only your password.";
+    start.hidden = on;
+    off.hidden = !on;
+    setup.hidden = true;
+  };
+  start.addEventListener("click", async () => {
+    try {
+      const pending = await api("/account/two-factor", {});
+      document.getElementById("two-factor-qr").innerHTML = pending.qr;
+      document.getElementById("two-factor-secret").textContent = pending.secret;
+      setup.hidden = false;
+      start.hidden = true;
+      say("");
+    } catch (error) {
+      say(error.message, true);
+    }
+  });
+  const submit = (form, work) => form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      say((await work()).message);
+      form.reset();
+      await refresh();
+    } catch (error) {
+      say(error.message, true);
+    }
+  });
+  submit(setup, () => api("/account/two-factor", { code: value("two-factor-code") }, "PUT"));
+  submit(off, () => api("/account/two-factor", { password: value("two-factor-password") }, "DELETE"));
+  await refresh();
+}
+
 function showAccount() {
   content("account-view");
   renderNav(null, "account");
+  showTwoFactor();
   document.getElementById("password-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const message = document.getElementById("password-message");

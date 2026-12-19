@@ -1,19 +1,25 @@
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::auth::{self, Account, Role};
 use crate::servers::{Admin, User};
-use crate::{Failure, Shared, check_password, check_username, fail, session_token};
+use crate::{Failure, Shared, check_password, check_username, fail, session_token, totp};
 
 pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/api/v1/users", get(list).post(add))
         .route("/api/v1/users/{id}", put(change).delete(remove))
         .route("/api/v1/account/password", put(own_password))
+        .route(
+            "/api/v1/account/two-factor",
+            post(start_two_factor)
+                .put(confirm_two_factor)
+                .delete(stop_two_factor),
+        )
 }
 
 async fn blocking<T: Send + 'static>(
@@ -70,6 +76,7 @@ async fn add(
 struct Change {
     role: Option<Role>,
     password: Option<String>,
+    two_factor: Option<bool>,
 }
 
 async fn change(
@@ -91,6 +98,9 @@ async fn change(
         let keep = (me.id == id).then(|| session_token(&headers)).flatten();
         let home = app.home.clone();
         blocking(move || auth::set_password(&home, id, &password, keep.as_deref())).await?;
+    }
+    if form.two_factor == Some(false) {
+        auth::set_totp_secret(&app.home, id, None)?;
     }
     Ok(Json(json!({ "message": format!("Saved {}", target.name) })))
 }
@@ -134,4 +144,73 @@ async fn own_password(
     let keep = session_token(&headers);
     blocking(move || auth::set_password(&home, me.id, &form.password, keep.as_deref())).await?;
     Ok(Json(json!({ "message": "Password changed" })))
+}
+
+async fn start_two_factor(
+    User(me): User,
+    State(app): State<Shared>,
+) -> Result<Json<Value>, Failure> {
+    let secret = totp::new_secret();
+    let uri = totp::uri(&secret, &me.name);
+    let qr = totp::qr_svg(&uri);
+    app.pending_totp
+        .lock()
+        .expect("two-factor lock")
+        .insert(me.id, secret.clone());
+    Ok(Json(json!({ "secret": secret, "uri": uri, "qr": qr })))
+}
+
+#[derive(Deserialize)]
+struct Confirm {
+    code: String,
+}
+
+async fn confirm_two_factor(
+    User(me): User,
+    State(app): State<Shared>,
+    Json(form): Json<Confirm>,
+) -> Result<Json<Value>, Failure> {
+    let pending = app
+        .pending_totp
+        .lock()
+        .expect("two-factor lock")
+        .get(&me.id)
+        .cloned();
+    let Some(secret) = pending else {
+        return Err(fail(StatusCode::CONFLICT, "Start two-factor setup first"));
+    };
+    if !totp::accepts(&secret, &form.code) {
+        return Err(fail(
+            StatusCode::BAD_REQUEST,
+            "Wrong code; check that your phone shows the right time",
+        ));
+    }
+    auth::set_totp_secret(&app.home, me.id, Some(&secret))?;
+    app.pending_totp
+        .lock()
+        .expect("two-factor lock")
+        .remove(&me.id);
+    Ok(Json(json!({ "message": "Two-factor sign-in is on" })))
+}
+
+#[derive(Deserialize)]
+struct Confirmation {
+    password: String,
+}
+
+async fn stop_two_factor(
+    User(me): User,
+    State(app): State<Shared>,
+    Json(form): Json<Confirmation>,
+) -> Result<Json<Value>, Failure> {
+    let home = app.home.clone();
+    let name = me.name.clone();
+    if blocking(move || auth::verify(&home, &name, &form.password))
+        .await?
+        .is_none()
+    {
+        return Err(fail(StatusCode::FORBIDDEN, "Password is wrong"));
+    }
+    auth::set_totp_secret(&app.home, me.id, None)?;
+    Ok(Json(json!({ "message": "Two-factor sign-in is off" })))
 }
