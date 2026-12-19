@@ -19,6 +19,14 @@ struct Args {
     java: Option<PathBuf>,
     #[arg(
         long,
+        requires = "key",
+        help = "PEM certificate chain; serves the panel over HTTPS"
+    )]
+    cert: Option<PathBuf>,
+    #[arg(long, requires = "cert", help = "PEM private key for --cert")]
+    key: Option<PathBuf>,
+    #[arg(
+        long,
         hide = true,
         help = "Base URL that replaces every download API, for tests"
     )]
@@ -37,7 +45,11 @@ async fn main() -> std::process::ExitCode {
     };
     let java = blocky_core::java::find(args.java);
     let sources = args.api.as_deref().map(Sources::at).unwrap_or_default();
-    match blocky_server::serve(home, java, sources, &args.host, args.port).await {
+    let tls = args
+        .cert
+        .zip(args.key)
+        .map(|(cert, key)| blocky_server::Tls { cert, key });
+    match blocky_server::serve(home, java, sources, &args.host, args.port, tls).await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error}");

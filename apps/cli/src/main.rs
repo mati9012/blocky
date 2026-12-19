@@ -62,6 +62,8 @@ enum Command {
             help = "Java executable [default: $JAVA_HOME/bin/java, then java]"
         )]
         java: Option<PathBuf>,
+        #[command(flatten)]
+        https: Https,
     },
     #[command(about = "Run the web panel as a systemd service on Linux")]
     Service {
@@ -190,11 +192,34 @@ enum ServiceAction {
             help = "Java executable [default: $JAVA_HOME/bin/java, then java]"
         )]
         java: Option<PathBuf>,
+        #[command(flatten)]
+        https: Https,
     },
     #[command(about = "Show whether the panel service is running")]
     Status,
     #[command(about = "Stop the panel service and remove it; asks for sudo")]
     Uninstall,
+}
+
+#[derive(clap::Args)]
+struct Https {
+    #[arg(
+        long,
+        requires = "key",
+        help = "PEM certificate chain; serves the panel over HTTPS"
+    )]
+    cert: Option<PathBuf>,
+    #[arg(long, requires = "cert", help = "PEM private key for --cert")]
+    key: Option<PathBuf>,
+}
+
+impl Https {
+    fn tls(self) -> Option<blocky_server::Tls> {
+        Some(blocky_server::Tls {
+            cert: self.cert?,
+            key: self.key?,
+        })
+    }
 }
 
 #[derive(Subcommand)]
@@ -418,19 +443,25 @@ async fn run(
             servers::remove(home, &name)?;
             println!("Deleted server {name}");
         }
-        Command::Web { host, port, java } => {
+        Command::Web {
+            host,
+            port,
+            java,
+            https,
+        } => {
             blocky_server::serve(
                 home.to_path_buf(),
                 blocky_core::java::find(java),
                 sources.clone(),
                 &host,
                 port,
+                https.tls(),
             )
             .await?;
         }
         Command::Service { action } => match action {
-            ServiceAction::Install { port, java } => {
-                service::install(home, port, &blocky_core::java::find(java))?;
+            ServiceAction::Install { port, java, https } => {
+                service::install(home, port, &blocky_core::java::find(java), https.tls())?;
                 println!(
                     "Installed blocky.service; the panel runs on port {port} and starts at boot"
                 );

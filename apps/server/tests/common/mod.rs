@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -46,9 +47,14 @@ impl Panel {
     }
 
     pub fn start_with(home: &Path, api: &str) -> Panel {
+        Panel::launch(home, api, &[])
+    }
+
+    pub fn launch(home: &Path, api: &str, extra: &[&OsStr]) -> Panel {
         let mut child = Command::new(assert_cmd::cargo::cargo_bin("blocky-server"))
             .arg("--home")
             .arg(home)
+            .args(extra)
             .args(["--api", api])
             .args(["--host", "127.0.0.1", "--port", "0", "--java"])
             .arg(fake_java())

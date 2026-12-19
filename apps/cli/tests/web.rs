@@ -65,3 +65,37 @@ fn web_explains_a_busy_port() {
         .failure()
         .stderr(predicate::str::starts_with("error: "));
 }
+
+#[test]
+fn web_serves_https_with_a_certificate() {
+    let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("web-https");
+    let _ = std::fs::remove_dir_all(&home);
+    let tls = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../server/tests/tls");
+    let mut child = Command::new(assert_cmd::cargo::cargo_bin("blocky"))
+        .arg("--home")
+        .arg(&home)
+        .args(["web", "--host", "127.0.0.1", "--port", "0", "--cert"])
+        .arg(tls.join("cert.pem"))
+        .arg("--key")
+        .arg(tls.join("key.pem"))
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let listening = lines.next().unwrap().unwrap();
+    let address = listening
+        .strip_prefix("Blocky server listening on https://")
+        .unwrap_or_else(|| panic!("{listening}"))
+        .to_string();
+    let mut stream = TcpStream::connect(&address).unwrap();
+    write!(
+        stream,
+        "GET / HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut reply = Vec::new();
+    let _ = stream.read_to_end(&mut reply);
+    assert!(!reply.starts_with(b"HTTP/"), "plain HTTP was answered");
+    child.kill().unwrap();
+    child.wait().unwrap();
+}

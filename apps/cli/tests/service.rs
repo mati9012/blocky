@@ -43,6 +43,10 @@ fn installs_checks_and_removes_the_panel_service() {
         "8123",
         "--java",
         "/opt/java/bin/java",
+        "--cert",
+        "/etc/blocky/cert.pem",
+        "--key",
+        "/etc/blocky/key.pem",
     ])
     .assert()
     .success()
@@ -54,7 +58,7 @@ fn installs_checks_and_removes_the_panel_service() {
         "sudo tee /etc/systemd/system/blocky.service\n",
         "User=steve\n",
         &format!(
-            "ExecStart=\"{}\" --home \"{}\" web --port 8123 --java \"/opt/java/bin/java\"\n",
+            "ExecStart=\"{}\" --home \"{}\" web --port 8123 --java \"/opt/java/bin/java\" --cert \"/etc/blocky/cert.pem\" --key \"/etc/blocky/key.pem\"\n",
             assert_cmd::cargo::cargo_bin("blocky").display(),
             home.display()
         ),

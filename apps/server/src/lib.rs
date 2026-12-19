@@ -24,6 +24,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use axum_server::tls_rustls::RustlsConfig;
 use blocky_core::servers::{Error, Sources};
 use blocky_core::supervisor::{Event, Supervisor};
 use serde::Deserialize;
@@ -41,6 +42,12 @@ struct App {
     pending: Mutex<HashMap<String, Option<String>>>,
     setup_code: Mutex<Option<String>>,
     limiter: auth::Limiter,
+    secure: bool,
+}
+
+pub struct Tls {
+    pub cert: PathBuf,
+    pub key: PathBuf,
 }
 
 type Shared = Arc<App>;
@@ -69,11 +76,27 @@ pub async fn serve(
     sources: Sources,
     host: &str,
     port: u16,
+    tls: Option<Tls>,
 ) -> Result<(), Error> {
     let code = (!auth::has_users(&home)?).then(auth::setup_code);
+    let rustls = match &tls {
+        Some(tls) => Some(
+            RustlsConfig::from_pem_file(&tls.cert, &tls.key)
+                .await
+                .map_err(|error| {
+                    Error::Io(std::io::Error::other(format!(
+                        "cannot load the HTTPS certificate {} with key {}: {error}",
+                        tls.cert.display(),
+                        tls.key.display()
+                    )))
+                })?,
+        ),
+        None => None,
+    };
     let listener = tokio::net::TcpListener::bind((host, port)).await?;
+    let scheme = if rustls.is_some() { "https" } else { "http" };
     println!(
-        "Blocky server listening on http://{}",
+        "Blocky server listening on {scheme}://{}",
         listener.local_addr()?
     );
     match &code {
@@ -91,14 +114,29 @@ pub async fn serve(
         home,
         setup_code: Mutex::new(code),
         limiter: auth::Limiter::default(),
+        secure: rustls.is_some(),
     });
     let polling = tokio::spawn(poll(app.clone()));
-    axum::serve(
-        listener,
-        router(app.clone()).into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(shutdown_signal())
-    .await?;
+    let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    match rustls {
+        None => {
+            axum::serve(listener, service)
+                .with_graceful_shutdown(shutdown_signal())
+                .await?
+        }
+        Some(rustls) => {
+            let handle = axum_server::Handle::new();
+            let stopping = handle.clone();
+            tokio::spawn(async move {
+                shutdown_signal().await;
+                stopping.graceful_shutdown(None);
+            });
+            axum_server::from_tcp_rustls(listener.into_std()?, rustls)?
+                .handle(handle)
+                .serve(service)
+                .await?
+        }
+    }
     polling.abort();
     println!("Stopping running servers");
     tokio::task::spawn_blocking(move || {
@@ -260,12 +298,16 @@ fn current_user(app: &App, headers: &HeaderMap) -> Result<Option<auth::Account>,
     }
 }
 
-fn signed_in(token: &str, username: &str) -> Response {
-    let cookie = format!(
-        "{}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}",
-        auth::COOKIE,
-        auth::SESSION_DAYS * 86400
-    );
+fn cookie(app: &App, value: &str, max_age: i64) -> String {
+    let secure = if app.secure { "; Secure" } else { "" };
+    format!(
+        "{}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age}{secure}",
+        auth::COOKIE
+    )
+}
+
+fn signed_in(app: &App, token: &str, username: &str) -> Response {
+    let cookie = cookie(app, token, auth::SESSION_DAYS * 86400);
     ([(SET_COOKIE, cookie)], Json(json!({ "user": username }))).into_response()
 }
 
@@ -317,7 +359,7 @@ async fn setup(
         user
     };
     let token = auth::start_session(&app.home, user)?;
-    Ok(signed_in(&token, username))
+    Ok(signed_in(&app, &token, username))
 }
 
 #[derive(Deserialize)]
@@ -347,16 +389,13 @@ async fn login(
         return Err(fail(StatusCode::UNAUTHORIZED, "Wrong username or password"));
     };
     let token = auth::start_session(&app.home, user)?;
-    Ok(signed_in(&token, username))
+    Ok(signed_in(&app, &token, username))
 }
 
 async fn logout(State(app): State<Shared>, headers: HeaderMap) -> Result<Response, Failure> {
     if let Some(token) = session_token(&headers) {
         auth::end_session(&app.home, &token)?;
     }
-    let cookie = format!(
-        "{}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
-        auth::COOKIE
-    );
+    let cookie = cookie(&app, "", 0);
     Ok(([(SET_COOKIE, cookie)], Json(json!({ "user": null }))).into_response())
 }
