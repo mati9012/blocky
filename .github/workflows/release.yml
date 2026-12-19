@@ -50,6 +50,8 @@ jobs:
             cp target/release/blocky-desktop "$app/MacOS/"
             cp apps/desktop/macos/Blocky.icns "$app/Resources/"
             sed "s/VERSION/${GITHUB_REF_NAME#v}/g" apps/desktop/macos/Info.plist > "$app/Info.plist"
+            codesign --force --deep --sign - Blocky.app
+            codesign --verify --deep --strict Blocky.app
             ditto -c -k --keepParent Blocky.app "dist/Blocky-macos-$arch.app.zip"
           fi
       - name: Upload binaries
