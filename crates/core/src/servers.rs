@@ -43,6 +43,12 @@ pub enum Error {
         needed: u32,
         found: u32,
     },
+    #[error("enter the 6-digit code from your authenticator app")]
+    CodeNeeded,
+    #[error("signed out of {0}: {1}")]
+    SignedOut(String, String),
+    #[error("{0}")]
+    Refused(String),
     #[error("release {0} has no download for this computer ({1})")]
     NoReleaseAsset(String, String),
     #[error("installing the mod loader for Minecraft {0} failed")]

@@ -12,6 +12,7 @@ mod network;
 mod players;
 mod plugins;
 mod properties;
+mod remote;
 mod search;
 
 use std::borrow::Cow;
@@ -36,6 +37,8 @@ pub enum Page {
     #[default]
     Home,
     Activity,
+    Remote,
+    RemoteServer,
     Settings,
     Create,
     Overview,
@@ -50,7 +53,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const WORKSPACE: [Page; 3] = [Page::Home, Page::Activity, Page::Settings];
+    pub const WORKSPACE: [Page; 4] = [Page::Home, Page::Activity, Page::Remote, Page::Settings];
     pub const SERVER: [Page; 9] = [
         Page::Overview,
         Page::Console,
@@ -71,6 +74,7 @@ impl Page {
         match self {
             Page::Home => "Home",
             Page::Activity => "Activity",
+            Page::Remote | Page::RemoteServer => "Remote",
             Page::Settings | Page::Properties => "Settings",
             Page::Create => "Create Server",
             Page::Overview => "Overview",
@@ -88,6 +92,7 @@ impl Page {
         match self {
             Page::Home => "nav-home",
             Page::Activity => "nav-activity",
+            Page::Remote | Page::RemoteServer => "nav-remote",
             Page::Settings => "nav-settings",
             Page::Create => "nav-create",
             Page::Overview => "nav-overview",
@@ -106,6 +111,7 @@ impl Page {
         match self {
             Page::Home => IconName::House,
             Page::Activity => IconName::Activity,
+            Page::Remote | Page::RemoteServer => IconName::Server,
             Page::Settings | Page::Properties => IconName::Settings,
             Page::Create => IconName::Plus,
             Page::Overview => IconName::LayoutDashboard,
@@ -152,6 +158,7 @@ pub struct Blocky {
     pub feed: activity::Feed,
     pub finder: Option<search::Finder>,
     pub release: Option<Result<blocky_core::update::Release, String>>,
+    pub remotes: remote::Remotes,
     focus: FocusHandle,
     home: PathBuf,
     sources: Sources,
@@ -201,6 +208,7 @@ impl Blocky {
             feed: activity::Feed::new(home),
             finder: None,
             release: None,
+            remotes: remote::Remotes::new(window, cx),
             focus,
             home: home.to_path_buf(),
             sources,
@@ -210,6 +218,7 @@ impl Blocky {
     }
 
     pub fn go(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.remotes.console = None;
         match page {
             Page::Logs => self.open_logs(None),
             Page::Files => self.open_files(""),
@@ -230,6 +239,9 @@ impl Blocky {
         }
         if page == Page::Settings {
             self.check_release(window, cx);
+        }
+        if page == Page::Remote {
+            self.load_remotes(window, cx);
         }
         cx.notify();
     }
@@ -398,6 +410,9 @@ impl Blocky {
         }
         if self.feed_due() {
             self.load_feed();
+            cx.notify();
+        }
+        if self.poll_remote() {
             cx.notify();
         }
     }
@@ -721,6 +736,8 @@ impl Render for Blocky {
         };
         let content = match (page, self.look) {
             (Page::Settings, _) => self.settings(&p, cx).into_any_element(),
+            (Page::Remote, _) => remote::render_panels(self, &p, cx),
+            (Page::RemoteServer, _) => remote::render_console(self, &p, cx),
             (Page::Activity, _) => activity::render(self, &p, cx),
             (Page::Home, Look::Bento) => dashboard::home(self, &p, cx).into_any_element(),
             (Page::Home, Look::Nest) => nest::home(self, &p, cx).into_any_element(),

@@ -11,11 +11,15 @@ path = "src/main.rs"
 
 [dependencies]
 blocky-core = { path = "../../crates/core" }
+futures-util = "0.3.34"
 gpui-kit = "1.0.0"
-tokio = { version = "1.54.2", features = ["rt"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["rt", "macros", "sync"] }
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-native-roots"] }
 
 [dev-dependencies]
 gpui-kit = { version = "1.0.0", features = ["test-support"] }
+tokio = { version = "1.54.2", features = ["rt", "macros", "sync", "net", "io-util"] }
 assert_cmd = "2.2.2"
 flate2 = "1.1.11"
 rusqlite = "0.44.0"
