@@ -33,7 +33,7 @@ fn copy_of_blocky(test: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     let copy = folder.join(format!("blocky{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(assert_cmd::cargo::cargo_bin("blocky"), &copy).unwrap();
+    std::fs::hard_link(assert_cmd::cargo::cargo_bin("blocky"), &copy).unwrap();
     copy
 }
 
