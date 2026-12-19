@@ -2,11 +2,18 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{ActiveTheme, Icon};
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, FontWeight, IntoElement, ParentElement, Role, Styled,
-    TestSupportExt, div, prelude::*, px, white,
+    AnyElement, ClipboardItem, Context, FontWeight, IntoElement, ParentElement, Role, ScrollHandle,
+    Styled, TestSupportExt, div, prelude::*, px, white,
 };
 
 use crate::{Blocky, Palette};
+
+pub fn follow(scroll: &ScrollHandle) -> &ScrollHandle {
+    if scroll.offset().y <= -scroll.max_offset().y + px(4.) {
+        scroll.scroll_to_bottom();
+    }
+    scroll
+}
 
 pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElement {
     let name = view
@@ -19,11 +26,11 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
         .id("console-log")
         .test_support()
         .size_full()
-        .overflow_hidden()
+        .overflow_y_scroll()
+        .track_scroll(follow(&view.console_scroll))
         .pr(px(36.))
         .flex()
         .flex_col()
-        .justify_end()
         .gap(px(4.))
         .font_family(mono)
         .text_size(px(12.))

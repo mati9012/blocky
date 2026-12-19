@@ -613,9 +613,10 @@ function logLine(line) {
   const log = document.getElementById("console-log");
   if (!log) return;
   const kind = line.startsWith(">") ? "sent" : line.startsWith("!") ? "warn" : "";
+  const following = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   log.append(element("div", { className: kind, textContent: line }));
   while (log.childElementCount > 1000) log.firstChild.remove();
-  log.scrollTop = log.scrollHeight;
+  if (following) log.scrollTop = log.scrollHeight;
 }
 
 const GAME = ["gamemode", "difficulty", "pvp", "white-list", "online-mode", "view-distance", "simulation-distance"];

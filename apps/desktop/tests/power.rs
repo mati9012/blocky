@@ -5,7 +5,10 @@ use blocky_core::ServerStatus;
 use blocky_core::servers::Sources;
 use blocky_desktop::{Blocky, Look};
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AppContext, Entity, TestAppContext, WindowHandle, base::Root, px, size};
+use gpui_kit::{
+    AppContext, Entity, ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext,
+    WindowHandle, base::Root, point, px, size,
+};
 
 fn home(test: &str, names: &[&str]) -> PathBuf {
     let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("power-{test}"));
@@ -318,4 +321,54 @@ fn backs_up_a_running_server_automatically(cx: &mut TestAppContext) {
     assert!(list[0].automatic);
     click(cx, window, "start-0");
     wait_until(cx, |cx| status(cx, &view) == ServerStatus::Stopped);
+}
+
+#[gpui_kit::test]
+fn console_scrolls_and_follows_new_lines_only_at_the_end(cx: &mut TestAppContext) {
+    let home = home("scroll", &["survival"]);
+    let (window, view) = open(cx, &home);
+    let note = |cx: &mut TestAppContext, count: usize| {
+        cx.update(|cx| {
+            view.update(cx, |blocky, cx| {
+                for index in 0..count {
+                    blocky.supervisor.note("survival", format!("line {index}"));
+                }
+                cx.notify();
+            })
+        });
+        cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+    };
+    let scroll = |cx: &mut TestAppContext| {
+        cx.read(|cx| {
+            let handle = &view.read(cx).console_scroll;
+            (handle.offset().y, handle.max_offset().y)
+        })
+    };
+    click(cx, window, "nest-server-0");
+    click(cx, window, "nav-console");
+    note(cx, 300);
+    let (offset, max) = scroll(cx);
+    assert!(max > px(0.));
+    assert_eq!(offset, -max);
+    let center = cx
+        .update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            window.find("console-log").bounds().center()
+        })
+        .unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_event(ScrollWheelEvent {
+        position: center,
+        delta: ScrollDelta::Pixels(point(px(0.), px(400.))),
+        ..Default::default()
+    });
+    visual.run_until_parked();
+    let (reading, _) = scroll(cx);
+    assert!(reading > -max);
+    note(cx, 5);
+    assert_eq!(scroll(cx).0, reading);
 }

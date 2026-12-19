@@ -38,6 +38,7 @@ pub struct RemoteConsole {
     pub status: String,
     pub lines: Vec<String>,
     pub message: Option<SharedString>,
+    pub scroll: gpui_kit::ScrollHandle,
     feed: Receiver<Feed>,
     commands: UnboundedSender<String>,
 }
@@ -139,6 +140,7 @@ fn open_console(panel: &Panel, server: &str) -> Result<RemoteConsole, String> {
         status: String::new(),
         lines: Vec::new(),
         message: None,
+        scroll: gpui_kit::ScrollHandle::new(),
         feed: updates,
         commands,
     })
@@ -560,7 +562,8 @@ pub fn render_console(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> A
                 .id("remote-log")
                 .test_support()
                 .flex_1()
-                .overflow_hidden()
+                .overflow_y_scroll()
+                .track_scroll(crate::console::follow(&console.scroll))
                 .p(px(16.))
                 .rounded(px(16.))
                 .bg(p.tile)
@@ -568,7 +571,6 @@ pub fn render_console(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> A
                 .border_color(p.line)
                 .flex()
                 .flex_col()
-                .justify_end()
                 .gap(px(4.))
                 .font_family(mono)
                 .text_size(px(12.))

@@ -147,6 +147,43 @@ async fn administrator_runs_a_server_from_the_console_page() {
     fill(&page, "#console-input", "say hi").await;
     click(&page, "#console-send").await;
     wait_for_text(&page, "#console-log", "command: say hi").await;
+    let scrolled = |script: &str| {
+        format!(
+            "(() => {{ const log = document.getElementById('console-log'); {script}; return String(log.scrollHeight - log.scrollTop - log.clientHeight < 2); }})()"
+        )
+    };
+    assert_eq!(
+        js(
+            &page,
+            &scrolled("for (let i = 0; i < 200; i++) logLine('line ' + i)")
+        )
+        .await,
+        "true"
+    );
+    assert_eq!(
+        js(
+            &page,
+            &scrolled("log.scrollTop = 0; logLine('while reading')")
+        )
+        .await,
+        "false"
+    );
+    assert_eq!(
+        js(
+            &page,
+            "String(document.getElementById('console-log').scrollTop)"
+        )
+        .await,
+        "0"
+    );
+    assert_eq!(
+        js(
+            &page,
+            &scrolled("log.scrollTop = log.scrollHeight; logLine('back at the end')")
+        )
+        .await,
+        "true"
+    );
     click(&page, "#action-stop").await;
     wait_for_text(&page, "#server-status", "Offline").await;
     assert!(text(&page, "#action-start").await.contains("Start"));
