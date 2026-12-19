@@ -70,10 +70,7 @@ fn home(test: &str) -> PathBuf {
 fn open(cx: &mut TestAppContext, look: Look, home: &Path) -> (WindowHandle<Root>, Entity<Blocky>) {
     cx.update(blocky_desktop::init);
     let api = fake_api();
-    let sources = Sources {
-        paper: api.clone(),
-        mojang: api,
-    };
+    let sources = Sources::at(&api);
     let mut view = None;
     let window = cx.open_window(size(px(1440.), px(960.)), |window, cx| {
         let blocky = cx.new(|cx| {

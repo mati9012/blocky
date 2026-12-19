@@ -28,10 +28,7 @@ fn file(home: &Path) -> String {
 
 fn open(cx: &mut TestAppContext, home: &Path) -> (WindowHandle<Root>, Entity<Blocky>) {
     cx.update(blocky_desktop::init);
-    let offline = Sources {
-        paper: "http://127.0.0.1:9".into(),
-        mojang: "http://127.0.0.1:9".into(),
-    };
+    let offline = Sources::at("http://127.0.0.1:9");
     let mut view = None;
     let window = cx.open_window(size(px(1440.), px(960.)), |window, cx| {
         let blocky = cx.new(|cx| {

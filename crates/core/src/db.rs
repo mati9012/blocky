@@ -15,7 +15,7 @@ use crate::{MinecraftServer, ServerId, ServerStatus};
 const HEARTBEAT: Duration = Duration::from_secs(5);
 const STALE_SECONDS: i64 = 15;
 
-const MIGRATIONS: [&str; 6] = [
+const MIGRATIONS: [&str; 7] = [
     "CREATE TABLE servers (
     name TEXT PRIMARY KEY,
     version TEXT NOT NULL,
@@ -58,6 +58,13 @@ CREATE INDEX activity_by_server ON activity (server, id)",
     "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'",
     "ALTER TABLE servers ADD COLUMN backup_every_hours INTEGER;
 ALTER TABLE servers ADD COLUMN backup_keep INTEGER",
+    "CREATE TABLE downloads (
+    server TEXT NOT NULL,
+    file TEXT NOT NULL,
+    project TEXT NOT NULL,
+    version TEXT NOT NULL,
+    PRIMARY KEY (server, file)
+)",
 ];
 
 pub fn open(home: &Path) -> Result<Connection, Error> {
@@ -176,6 +183,7 @@ pub(crate) fn forget(home: &Path, name: &str) -> Result<(), Error> {
     let transaction = db.transaction()?;
     transaction.execute("DELETE FROM samples WHERE server = ?1", [name])?;
     transaction.execute("DELETE FROM activity WHERE server = ?1", [name])?;
+    transaction.execute("DELETE FROM downloads WHERE server = ?1", [name])?;
     transaction.execute("DELETE FROM servers WHERE name = ?1", [name])?;
     transaction.commit()?;
     Ok(())
@@ -207,6 +215,38 @@ pub(crate) fn set_schedule(
             schedule.map(|schedule| schedule.keep),
             name
         ],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn downloads(home: &Path, server: &str) -> Result<Vec<(String, String, String)>, Error> {
+    let db = open(home)?;
+    let mut query =
+        db.prepare("SELECT file, project, version FROM downloads WHERE server = ?1 ORDER BY file")?;
+    let rows = query
+        .query_map([server], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok(rows)
+}
+
+pub(crate) fn remember_download(
+    home: &Path,
+    server: &str,
+    file: &str,
+    project: &str,
+    version: &str,
+) -> Result<(), Error> {
+    open(home)?.execute(
+        "INSERT OR REPLACE INTO downloads (server, file, project, version) VALUES (?1, ?2, ?3, ?4)",
+        params![server, file, project, version],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn forget_download(home: &Path, server: &str, file: &str) -> Result<(), Error> {
+    open(home)?.execute(
+        "DELETE FROM downloads WHERE server = ?1 AND file = ?2",
+        params![server, file],
     )?;
     Ok(())
 }

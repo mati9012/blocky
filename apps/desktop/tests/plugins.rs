@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+mod api;
+
 use blocky_core::servers::Sources;
 use blocky_desktop::{Blocky, Look};
 use gpui_kit::test::TestWindowExt;
@@ -26,14 +28,14 @@ fn folder(home: &Path) -> PathBuf {
 }
 
 fn open(cx: &mut TestAppContext, home: &Path) -> WindowHandle<Root> {
+    open_with(cx, home, Sources::at("http://127.0.0.1:9"))
+}
+
+fn open_with(cx: &mut TestAppContext, home: &Path, sources: Sources) -> WindowHandle<Root> {
     cx.update(blocky_desktop::init);
-    let offline = Sources {
-        paper: "http://127.0.0.1:9".into(),
-        mojang: "http://127.0.0.1:9".into(),
-    };
     let window = cx.open_window(size(px(1440.), px(960.)), |window, cx| {
         let blocky = cx.new(|cx| {
-            let mut blocky = Blocky::new(home, offline, window, cx);
+            let mut blocky = Blocky::new(home, sources, window, cx);
             blocky.look = Look::Nest;
             blocky
         });
@@ -142,4 +144,49 @@ fn vanilla_servers_have_no_plugins_page(cx: &mut TestAppContext) {
     let window = open(cx, &home);
     assert!(shown(cx, window, "nav-players"));
     assert!(!shown(cx, window, "nav-plugins"));
+}
+
+#[gpui_kit::test]
+fn installs_and_updates_plugins_from_modrinth(cx: &mut TestAppContext) {
+    let home = home("modrinth", "paper");
+    std::fs::remove_file(folder(&home).join("Essentials.jar")).unwrap();
+    let window = open_with(cx, &home, Sources::at(&api::modrinth()));
+    click(cx, window, "nav-plugins");
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.click("modrinth-query", cx);
+        window.input("essentials", cx);
+    })
+    .unwrap();
+    click(cx, window, "modrinth-search");
+    assert_eq!(label(cx, window, "found-0"), "EssentialsX");
+    assert_eq!(label(cx, window, "found-1-install"), "Not for this version");
+    click(cx, window, "found-0-install");
+    assert_eq!(
+        label(cx, window, "plugins-message"),
+        "Installed EssentialsX-2.21.0.jar, Vault.jar"
+    );
+    assert_eq!(label(cx, window, "plugin-1"), "Vault.jar");
+    assert!(!shown(cx, window, "plugin-0-update"));
+    assert_eq!(
+        std::fs::read(folder(&home).join("Vault.jar")).unwrap(),
+        b"vault"
+    );
+
+    rusqlite::Connection::open(home.join("blocky.db"))
+        .unwrap()
+        .execute(
+            "UPDATE downloads SET version = 'ess1' WHERE project = 'P_ESS'",
+            [],
+        )
+        .unwrap();
+    click(cx, window, "nav-overview");
+    click(cx, window, "nav-plugins");
+    assert_eq!(label(cx, window, "plugin-0-version"), "2.21.0");
+    click(cx, window, "plugin-0-update");
+    assert_eq!(
+        label(cx, window, "plugins-message"),
+        "Updated EssentialsX-2.21.0.jar to 2.21.0"
+    );
+    assert!(!shown(cx, window, "plugin-0-update"));
 }

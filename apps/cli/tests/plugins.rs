@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use assert_cmd::Command;
 use predicates::str::contains;
 
+mod api;
 mod common;
 use common::Running;
 
@@ -113,4 +114,124 @@ fn changes_on_a_running_server_ask_for_a_restart() {
         .success()
         .stdout("Disabled Essentials.jar. Restart survival to apply the changes\n");
     running.stop();
+}
+
+const PAPER_FILTER: &str =
+    "loaders=%5B%22paper%22%2C%22spigot%22%2C%22bukkit%22%5D&game_versions=%5B%221.21.4%22%5D";
+
+fn modrinth() -> String {
+    api::fake_api(|base| {
+        let version = |id: &str, project: &str, number: &str, file: &str, needs: &str| {
+            format!(
+                r#"[{{"id":"{id}","project_id":"{project}","version_number":"{number}","files":[{{"url":"{base}/files/{file}","filename":"{file}","primary":true}}],"dependencies":[{needs}]}}]"#
+            )
+            .into_bytes()
+        };
+        vec![
+            (
+                "/v2/search".into(),
+                br#"{"hits":[{"slug":"essentialsx","title":"EssentialsX","description":"Essentials","downloads":1000,"versions":["1.21.3","1.21.4"]},{"slug":"oldplugin","title":"Old Plugin","description":"Old","downloads":5,"versions":["1.8.8"]}]}"#.to_vec(),
+            ),
+            (
+                format!("/v2/project/essentialsx/version?{PAPER_FILTER}"),
+                version(
+                    "ess2",
+                    "P_ESS",
+                    "2.21.0",
+                    "EssentialsX-2.21.0.jar",
+                    r#"{"project_id":"P_VAULT","version_id":null,"dependency_type":"required"},{"project_id":"P_OPTIONAL","version_id":null,"dependency_type":"optional"}"#,
+                ),
+            ),
+            (
+                format!("/v2/project/P_ESS/version?{PAPER_FILTER}"),
+                version("ess2", "P_ESS", "2.21.0", "EssentialsX-2.21.0.jar", ""),
+            ),
+            (
+                format!("/v2/project/P_VAULT/version?{PAPER_FILTER}"),
+                version("vault1", "P_VAULT", "1.7.3", "Vault.jar", ""),
+            ),
+            (
+                format!("/v2/project/oldplugin/version?{PAPER_FILTER}"),
+                b"[]".to_vec(),
+            ),
+            ("/files/EssentialsX-2.21.0.jar".into(), b"essentials".to_vec()),
+            ("/files/Vault.jar".into(), b"vault".to_vec()),
+        ]
+    })
+}
+
+#[test]
+fn searches_installs_and_updates_plugins_from_modrinth() {
+    let home = home("modrinth", "paper");
+    let api = modrinth();
+    let run = |args: &[&str]| {
+        let mut command = plugins(&home, args);
+        command.args(["--api", &api]);
+        command
+    };
+    run(&["search", "essentials"]).assert().success().stdout(
+        "essentialsx\tEssentialsX\t1000 downloads\tcompatible\noldplugin\tOld Plugin\t5 downloads\tincompatible\n",
+    );
+    run(&["install", "oldplugin"])
+        .assert()
+        .failure()
+        .stderr("error: oldplugin has no version for Paper 1.21.4\n");
+    run(&["install", "essentialsx"])
+        .assert()
+        .success()
+        .stdout("Installed EssentialsX-2.21.0.jar, Vault.jar\n");
+    assert_eq!(
+        std::fs::read(plugins_folder(&home).join("EssentialsX-2.21.0.jar")).unwrap(),
+        b"essentials"
+    );
+    assert_eq!(
+        std::fs::read(plugins_folder(&home).join("Vault.jar")).unwrap(),
+        b"vault"
+    );
+    run(&["updates"])
+        .assert()
+        .success()
+        .stdout("All Modrinth plugins are up to date\n");
+
+    rusqlite::Connection::open(home.join("blocky.db"))
+        .unwrap()
+        .execute(
+            "UPDATE downloads SET version = 'ess1' WHERE project = 'P_ESS'",
+            [],
+        )
+        .unwrap();
+    std::fs::write(plugins_folder(&home).join("EssentialsX-2.21.0.jar"), "old").unwrap();
+    run(&["updates"])
+        .assert()
+        .success()
+        .stdout("EssentialsX-2.21.0.jar\t2.21.0\n");
+    run(&["update", "EssentialsX-2.21.0.jar"])
+        .assert()
+        .success()
+        .stdout("Updated EssentialsX-2.21.0.jar to 2.21.0 as EssentialsX-2.21.0.jar\n");
+    assert_eq!(
+        std::fs::read(plugins_folder(&home).join("EssentialsX-2.21.0.jar")).unwrap(),
+        b"essentials"
+    );
+    assert_eq!(
+        std::fs::read_dir(home.join("backups/survival"))
+            .unwrap()
+            .count(),
+        1
+    );
+    run(&["updates"])
+        .assert()
+        .success()
+        .stdout("All Modrinth plugins are up to date\n");
+    run(&["update", "Essentials.jar"])
+        .assert()
+        .failure()
+        .stderr("error: server survival has no plugin Essentials.jar\n");
+    plugins(&home, &["rm", "Vault.jar", "--yes"])
+        .assert()
+        .success();
+    run(&["install", "essentialsx"])
+        .assert()
+        .success()
+        .stdout("Installed EssentialsX-2.21.0.jar, Vault.jar\n");
 }

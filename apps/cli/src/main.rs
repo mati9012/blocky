@@ -3,9 +3,9 @@ use std::process::ExitCode;
 
 use blocky_core::backups::Schedule;
 use blocky_core::files::{self, Transfer};
-use blocky_core::servers::{self, GameSettings, MOJANG_API, NewServer, PAPER_API, Sources};
+use blocky_core::servers::{self, GameSettings, NewServer, Sources};
 use blocky_core::{ServerStatus, ServerType};
-use blocky_core::{backups, logs, plugins, properties, stats};
+use blocky_core::{backups, logs, modrinth, plugins, properties, stats};
 use clap::{Parser, Subcommand, ValueEnum};
 
 mod service;
@@ -15,10 +15,13 @@ mod service;
 struct Cli {
     #[arg(long, global = true, help = "Data directory [default: ~/.blocky]")]
     home: Option<PathBuf>,
-    #[arg(long, global = true, default_value = PAPER_API)]
-    paper_api: String,
-    #[arg(long, global = true, default_value = MOJANG_API)]
-    mojang_api: String,
+    #[arg(
+        long,
+        global = true,
+        hide = true,
+        help = "Base URL that replaces every download API, for tests"
+    )]
+    api: Option<String>,
     #[command(subcommand)]
     command: Command,
 }
@@ -200,6 +203,18 @@ enum PluginAction {
         #[arg(long, help = "Replace a plugin with the same file name")]
         force: bool,
     },
+    #[command(about = "Search Modrinth for plugins that fit the server")]
+    Search { query: String },
+    #[command(
+        about = "Install the newest Modrinth version that fits the server, with its required plugins"
+    )]
+    Install { project: String },
+    #[command(about = "List Modrinth plugins that have a newer version")]
+    Updates,
+    #[command(
+        about = "Update a Modrinth plugin after backing up the server; the server must be stopped"
+    )]
+    Update { plugin: String },
     #[command(about = "Enable a disabled plugin")]
     Enable { plugin: String },
     #[command(about = "Disable a plugin without deleting it")]
@@ -313,10 +328,7 @@ async fn main() -> ExitCode {
         eprintln!("error: cannot find the home directory, pass --home");
         return ExitCode::FAILURE;
     };
-    let sources = Sources {
-        paper: cli.paper_api,
-        mojang: cli.mojang_api,
-    };
+    let sources = cli.api.as_deref().map(Sources::at).unwrap_or_default();
     match run(cli.command, &home, &sources).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error @ servers::Error::FileExists(_)) => {
@@ -433,7 +445,7 @@ async fn run(
         }
         Command::Files { name, path, action } => files_command(home, &name, &path, action)?,
         Command::Backups { name, action } => backups_command(home, &name, action)?,
-        Command::Plugins { name, action } => plugins_command(home, &name, action)?,
+        Command::Plugins { name, action } => plugins_command(home, sources, &name, action).await?,
         Command::Players { name } => {
             let port = stats::port(home, &name)?;
             let Some(players) = stats::ping(port) else {
@@ -545,8 +557,9 @@ fn confirm(question: &str) -> std::io::Result<bool> {
     Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
 }
 
-fn plugins_command(
+async fn plugins_command(
     home: &std::path::Path,
+    sources: &Sources,
     name: &str,
     action: Option<PluginAction>,
 ) -> Result<(), servers::Error> {
@@ -565,6 +578,45 @@ fn plugins_command(
                 println!("{}\t{state}\t{}", plugin.name, plugin.size);
             }
             return Ok(());
+        }
+        Some(PluginAction::Search { query }) => {
+            let found = modrinth::search(home, sources, name, &query).await?;
+            if found.is_empty() {
+                println!("Nothing found for {query}");
+            }
+            for project in found {
+                let fit = if project.compatible {
+                    "compatible"
+                } else {
+                    "incompatible"
+                };
+                println!(
+                    "{}\t{}\t{} downloads\t{fit}",
+                    project.slug, project.title, project.downloads
+                );
+            }
+            return Ok(());
+        }
+        Some(PluginAction::Install { project }) => {
+            let installed = modrinth::install(home, sources, name, &project).await?;
+            format!("Installed {}", installed.join(", "))
+        }
+        Some(PluginAction::Updates) => {
+            let updates = modrinth::updates(home, sources, name).await?;
+            if updates.is_empty() {
+                println!("All Modrinth plugins are up to date");
+            }
+            for update in updates {
+                println!("{}\t{}", update.file, update.version);
+            }
+            return Ok(());
+        }
+        Some(PluginAction::Update { plugin }) => {
+            let updated = modrinth::update(home, sources, name, &plugin).await?;
+            format!(
+                "Updated {plugin} to {} as {}",
+                updated.version, updated.file
+            )
         }
         Some(PluginAction::Add { path, force }) => {
             let added = plugins::add(home, name, &path, force)?;

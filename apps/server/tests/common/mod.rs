@@ -49,7 +49,7 @@ impl Panel {
         let mut child = Command::new(assert_cmd::cargo::cargo_bin("blocky-server"))
             .arg("--home")
             .arg(home)
-            .args(["--paper-api", api, "--mojang-api", api])
+            .args(["--api", api])
             .args(["--host", "127.0.0.1", "--port", "0", "--java"])
             .arg(fake_java())
             .stdout(Stdio::piped())
@@ -107,27 +107,33 @@ pub async fn create_admin(panel: &Panel) -> reqwest::Client {
 }
 
 pub fn fake_api() -> String {
+    serve_routes(|base| {
+        vec![
+            (
+                "/v3/projects/paper".into(),
+                br#"{"versions":{"1.21":["1.21.4","1.21"],"26.1":["26.1.2"]}}"#.to_vec(),
+            ),
+            (
+                "/v3/projects/paper/versions/1.21.4/builds/latest".into(),
+                format!(r#"{{"downloads":{{"server:default":{{"url":"{base}/paper.jar"}}}}}}"#)
+                    .into_bytes(),
+            ),
+            ("/paper.jar".into(), b"paper-jar".to_vec()),
+            (
+                "/mc/game/version_manifest_v2.json".into(),
+                format!(
+                    r#"{{"versions":[{{"id":"1.21.4","type":"release","url":"{base}/1.21.4.json"}}]}}"#
+                )
+                .into_bytes(),
+            ),
+        ]
+    })
+}
+
+pub fn serve_routes(routes: impl FnOnce(&str) -> Vec<(String, Vec<u8>)>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    let routes: Vec<(String, Vec<u8>)> = vec![
-        (
-            "/v3/projects/paper".into(),
-            br#"{"versions":{"1.21":["1.21.4","1.21"],"26.1":["26.1.2"]}}"#.to_vec(),
-        ),
-        (
-            "/v3/projects/paper/versions/1.21.4/builds/latest".into(),
-            format!(r#"{{"downloads":{{"server:default":{{"url":"{base}/paper.jar"}}}}}}"#)
-                .into_bytes(),
-        ),
-        ("/paper.jar".into(), b"paper-jar".to_vec()),
-        (
-            "/mc/game/version_manifest_v2.json".into(),
-            format!(
-                r#"{{"versions":[{{"id":"1.21.4","type":"release","url":"{base}/1.21.4.json"}}]}}"#
-            )
-            .into_bytes(),
-        ),
-    ];
+    let routes = routes(&base);
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
             let mut reader = BufReader::new(&stream);
@@ -144,7 +150,7 @@ pub fn fake_api() -> String {
             }
             let (status, body) = routes
                 .iter()
-                .find(|(route, _)| *route == path)
+                .find(|(route, _)| *route == path || path.split('?').next() == Some(route.as_str()))
                 .map_or(("404 Not Found", &[][..]), |(_, body)| {
                     ("200 OK", &body[..])
                 });
@@ -187,4 +193,48 @@ pub async fn login_cookie(panel: &Panel) -> String {
         .next()
         .unwrap()
         .to_string()
+}
+
+pub const PAPER_FILTER: &str =
+    "loaders=%5B%22paper%22%2C%22spigot%22%2C%22bukkit%22%5D&game_versions=%5B%221.21.4%22%5D";
+
+pub fn modrinth_api() -> String {
+    serve_routes(|base| {
+        let version = |id: &str, project: &str, number: &str, file: &str, needs: &str| {
+            format!(
+                r#"[{{"id":"{id}","project_id":"{project}","version_number":"{number}","files":[{{"url":"{base}/files/{file}","filename":"{file}","primary":true}}],"dependencies":[{needs}]}}]"#
+            )
+            .into_bytes()
+        };
+        vec![
+            (
+                "/v2/search".into(),
+                br#"{"hits":[{"slug":"essentialsx","title":"EssentialsX","description":"The essential plugin","downloads":1000,"versions":["1.21.4"]},{"slug":"oldplugin","title":"Old Plugin","description":"Old","downloads":5,"versions":["1.8.8"]}]}"#.to_vec(),
+            ),
+            (
+                format!("/v2/project/essentialsx/version?{PAPER_FILTER}"),
+                version(
+                    "ess2",
+                    "P_ESS",
+                    "2.21.0",
+                    "EssentialsX-2.21.0.jar",
+                    r#"{"project_id":"P_VAULT","version_id":null,"dependency_type":"required"}"#,
+                ),
+            ),
+            (
+                format!("/v2/project/P_ESS/version?{PAPER_FILTER}"),
+                version("ess2", "P_ESS", "2.21.0", "EssentialsX-2.21.0.jar", ""),
+            ),
+            (
+                format!("/v2/project/P_VAULT/version?{PAPER_FILTER}"),
+                version("vault1", "P_VAULT", "1.7.3", "Vault.jar", ""),
+            ),
+            (
+                format!("/v2/project/oldplugin/version?{PAPER_FILTER}"),
+                b"[]".to_vec(),
+            ),
+            ("/files/EssentialsX-2.21.0.jar".into(), b"essentials".to_vec()),
+            ("/files/Vault.jar".into(), b"vault".to_vec()),
+        ]
+    })
 }

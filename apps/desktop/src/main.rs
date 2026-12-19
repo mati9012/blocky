@@ -39,8 +39,5 @@ fn main() {
 }
 
 fn sources() -> blocky_core::servers::Sources {
-    blocky_core::servers::Sources {
-        paper: blocky_core::servers::PAPER_API.into(),
-        mojang: blocky_core::servers::MOJANG_API.into(),
-    }
+    blocky_core::servers::Sources::default()
 }

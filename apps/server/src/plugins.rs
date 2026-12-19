@@ -3,8 +3,8 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use blocky_core::plugins;
 use blocky_core::servers::Error;
+use blocky_core::{modrinth, plugins};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -29,12 +29,18 @@ pub fn routes() -> Router<Shared> {
             "/api/v1/servers/{name}/plugins/{plugin}/{action}",
             post(switch),
         )
+        .route("/api/v1/servers/{name}/modrinth", get(search))
+        .route("/api/v1/servers/{name}/modrinth/{project}", post(install))
+        .route("/api/v1/servers/{name}/modrinth-updates", get(updates))
 }
 
 fn refused(error: Error) -> Failure {
     let status = match error {
         Error::NotFound(_) | Error::PluginNotFound(..) => StatusCode::NOT_FOUND,
-        Error::FileExists(_) => StatusCode::CONFLICT,
+        Error::FileExists(_) | Error::Running(_) | Error::NoCompatibleVersion(..) => {
+            StatusCode::CONFLICT
+        }
+        Error::Http(_) => StatusCode::BAD_GATEWAY,
         Error::NotAPlugin(_) | Error::NoPlugins(_) => StatusCode::BAD_REQUEST,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
@@ -63,6 +69,13 @@ async fn switch(
     State(app): State<Shared>,
     Path((name, plugin, action)): Path<(String, String, String)>,
 ) -> Result<Json<Value>, Failure> {
+    if action == "update" {
+        let updated = modrinth::update(&app.home, &app.sources, &name, &plugin)
+            .await
+            .map_err(refused)?;
+        let text = format!("Updated {plugin} to {}", updated.version);
+        return Ok(done(&app, &name, text));
+    }
     let (enabled, verb) = match action.as_str() {
         "enable" => (true, "Enabled"),
         "disable" => (false, "Disabled"),
@@ -105,4 +118,47 @@ async fn upload(
         .and_then(|()| plugins::add(&app.home, &name, &local, upload.overwrite).map_err(refused));
     let _ = tokio::fs::remove_dir_all(&staging).await;
     Ok(done(&app, &name, format!("Added {}", result?)))
+}
+
+#[derive(Deserialize)]
+struct Search {
+    query: String,
+}
+
+async fn search(
+    _: User,
+    State(app): State<Shared>,
+    Path(name): Path<String>,
+    Query(search): Query<Search>,
+) -> Result<Json<Vec<modrinth::Project>>, Failure> {
+    let found = modrinth::search(&app.home, &app.sources, &name, &search.query)
+        .await
+        .map_err(refused)?;
+    Ok(Json(found))
+}
+
+async fn install(
+    _: Operator,
+    State(app): State<Shared>,
+    Path((name, project)): Path<(String, String)>,
+) -> Result<Json<Value>, Failure> {
+    let installed = modrinth::install(&app.home, &app.sources, &name, &project)
+        .await
+        .map_err(refused)?;
+    Ok(done(
+        &app,
+        &name,
+        format!("Installed {}", installed.join(", ")),
+    ))
+}
+
+async fn updates(
+    _: User,
+    State(app): State<Shared>,
+    Path(name): Path<String>,
+) -> Result<Json<Vec<modrinth::Update>>, Failure> {
+    let updates = modrinth::updates(&app.home, &app.sources, &name)
+        .await
+        .map_err(refused)?;
+    Ok(Json(updates))
 }

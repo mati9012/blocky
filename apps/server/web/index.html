@@ -261,6 +261,14 @@
   </form>
   <p class="message" id="plugins-message" role="status"></p>
   <div class="card list" id="plugin-list"></div>
+  <form class="card section" id="modrinth-form">
+    <h2>Find plugins on Modrinth</h2>
+    <div class="row-form">
+      <input id="modrinth-query" placeholder="Search plugins" autocomplete="off" aria-label="Search Modrinth" required>
+      <button type="submit" id="modrinth-search">Search</button>
+    </div>
+    <div class="list" id="modrinth-results"></div>
+  </form>
 </template>
 
 <template id="backups-tab">

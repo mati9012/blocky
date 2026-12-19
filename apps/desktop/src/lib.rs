@@ -141,6 +141,7 @@ pub struct Blocky {
     pub plugins: Option<plugins::Shelf>,
     pub metrics: metrics::Metrics,
     pub roster: players::Roster,
+    pub catalog: plugins::Catalog,
     pub feed: activity::Feed,
     pub finder: Option<search::Finder>,
     focus: FocusHandle,
@@ -187,6 +188,7 @@ impl Blocky {
             plugins: None,
             metrics: metrics::Metrics::new(home),
             roster: players::Roster::new(window, cx),
+            catalog: plugins::Catalog::new(window, cx),
             feed: activity::Feed::new(home),
             finder: None,
             focus,
@@ -203,7 +205,10 @@ impl Blocky {
             Page::Files => self.open_files(""),
             Page::Backups => self.open_backups(),
             Page::Players => self.open_players(),
-            Page::Plugins => self.open_plugins(),
+            Page::Plugins => {
+                self.open_plugins();
+                self.check_updates(window, cx);
+            }
             Page::Properties => return self.open_editor(window, cx),
             Page::Create => return self.open_wizard(window, cx),
             _ => {}

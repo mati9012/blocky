@@ -927,7 +927,47 @@ async function showPlugins(name) {
         }),
       ]));
     });
+    const updates = await api(`/servers/${name}/modrinth-updates`).catch(() => []);
+    updates.forEach((update) => {
+      const index = plugins.findIndex((plugin) => plugin.name === update.file);
+      const row = document.getElementById(`plugin-${index}`);
+      if (!row) return;
+      const button = element("button", { type: "button", className: "small", textContent: `Update to ${update.version}`, id: `plugin-${index}-update` });
+      button.addEventListener("click", () => run(() => api(`${base}/${encodeURIComponent(update.file)}/update`, {})));
+      row.append(button);
+    });
   };
+  const results = document.getElementById("modrinth-results");
+  document.getElementById("modrinth-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const query = document.getElementById("modrinth-query").value;
+    say("Searching Modrinth...");
+    try {
+      const found = await api(`/servers/${name}/modrinth?${new URLSearchParams({ query })}`);
+      say(found.length === 0 ? `Nothing found for ${query}` : "");
+      results.replaceChildren(...found.map((project, index) => {
+        const install = element("button", {
+          type: "button",
+          className: "small",
+          id: `found-${index}-install`,
+          textContent: project.compatible ? "Install" : "Not for this version",
+          disabled: !project.compatible,
+        });
+        install.addEventListener("click", () => {
+          say(`Installing ${project.title}...`);
+          run(() => api(`/servers/${name}/modrinth/${encodeURIComponent(project.slug)}`, {}));
+        });
+        return element("div", { className: "entry", id: `found-${index}` }, [
+          element("span", { className: "name", textContent: project.title }),
+          element("span", { className: "muted grow", textContent: project.description }),
+          element("span", { className: "muted", textContent: `${project.downloads.toLocaleString("en")} downloads` }),
+          install,
+        ]);
+      }));
+    } catch (error) {
+      say(error.message, true);
+    }
+  });
   const input = document.getElementById("plugin-input");
   document.getElementById("plugin-upload").addEventListener("click", () => input.click());
   input.addEventListener("change", () => run(async () => {

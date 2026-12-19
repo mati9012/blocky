@@ -74,3 +74,66 @@ async fn lists_switches_uploads_and_deletes_plugins() {
     );
     assert_eq!(call(reqwest::Client::new().get(url(""))).await.0, 401);
 }
+
+#[tokio::test]
+async fn finds_installs_and_updates_plugins_from_modrinth() {
+    let home = home("plugins-modrinth");
+    add_server(&home, "survival");
+    let panel = Panel::start_with(&home, &common::modrinth_api());
+    let admin = create_admin(&panel).await;
+    let url = |path: &str| panel.api(&format!("/servers/survival{path}"));
+    let (status, found) = call(admin.get(url("/modrinth?query=essentials"))).await;
+    assert_eq!(status, 200);
+    assert_eq!(found[0]["slug"], "essentialsx");
+    assert_eq!(found[0]["compatible"], true);
+    assert_eq!(found[1]["compatible"], false);
+    assert_eq!(
+        call(admin.post(url("/modrinth/oldplugin"))).await,
+        (
+            409,
+            json!({"error": "oldplugin has no version for Paper 1.21.4"})
+        )
+    );
+    assert_eq!(
+        call(admin.post(url("/modrinth/essentialsx"))).await,
+        (
+            200,
+            json!({"message": "Installed EssentialsX-2.21.0.jar, Vault.jar"})
+        )
+    );
+    assert_eq!(
+        call(admin.get(url("/modrinth-updates"))).await,
+        (200, json!([]))
+    );
+    rusqlite::Connection::open(home.join("blocky.db"))
+        .unwrap()
+        .execute(
+            "UPDATE downloads SET version = 'ess1' WHERE project = 'P_ESS'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(
+        call(admin.get(url("/modrinth-updates"))).await,
+        (
+            200,
+            json!([{"file": "EssentialsX-2.21.0.jar", "version": "2.21.0"}])
+        )
+    );
+    assert_eq!(
+        call(admin.post(url("/plugins/EssentialsX-2.21.0.jar/update"))).await,
+        (
+            200,
+            json!({"message": "Updated EssentialsX-2.21.0.jar to 2.21.0"})
+        )
+    );
+    assert_eq!(
+        std::fs::read_dir(home.join("backups/survival"))
+            .unwrap()
+            .count(),
+        1
+    );
+    assert_eq!(
+        call(admin.get(url("/modrinth-updates"))).await,
+        (200, json!([]))
+    );
+}

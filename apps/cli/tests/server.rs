@@ -1,51 +1,16 @@
 use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::thread;
 
 use assert_cmd::Command;
 use predicates::str::contains;
 
 mod common;
 use common::Running;
+mod api;
+use api::fake_api;
 
 const PAPER_JAR: &[u8] = b"paper-jar";
 const VANILLA_JAR: &[u8] = b"vanilla-jar";
-
-fn fake_api(routes: impl FnOnce(&str) -> Vec<(String, Vec<u8>)>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let routes = routes(&base);
-    thread::spawn(move || {
-        for mut stream in listener.incoming().flatten() {
-            let mut reader = BufReader::new(&stream);
-            let mut request = String::new();
-            reader.read_line(&mut request).unwrap();
-            let path = request
-                .split_whitespace()
-                .nth(1)
-                .unwrap_or_default()
-                .to_string();
-            let mut header = String::new();
-            while reader.read_line(&mut header).unwrap() > 2 {
-                header.clear();
-            }
-            let (status, body) = routes
-                .iter()
-                .find(|(route, _)| *route == path)
-                .map_or(("404 Not Found", &[][..]), |(_, body)| {
-                    ("200 OK", &body[..])
-                });
-            let head = format!(
-                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            stream.write_all(head.as_bytes()).unwrap();
-            stream.write_all(body).unwrap();
-        }
-    });
-    base
-}
 
 fn api() -> String {
     fake_api(|base| {
@@ -82,10 +47,7 @@ fn home(test: &str) -> PathBuf {
 
 fn blocky(home: &Path, api: &str) -> Command {
     let mut command = Command::cargo_bin("blocky").unwrap();
-    command
-        .arg("--home")
-        .arg(home)
-        .args(["--paper-api", api, "--mojang-api", api]);
+    command.arg("--home").arg(home).args(["--api", api]);
     command
 }
 
@@ -541,7 +503,7 @@ fn restart_typed_in_console_restarts_server() {
     let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("blocky"))
         .arg("--home")
         .arg(&home)
-        .args(["--paper-api", &api, "--mojang-api", &api])
+        .args(["--api", &api])
         .args(["start", "survival", "--java"])
         .arg(fake_java())
         .stdin(std::process::Stdio::piped())

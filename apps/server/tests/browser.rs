@@ -707,3 +707,53 @@ async fn administrator_adds_a_viewer_who_only_sees_what_the_role_allows() {
     wait_for_text(&page, "#password-message", "Password changed").await;
     chrome.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn administrator_installs_and_updates_a_plugin_from_modrinth() {
+    let home = home("browser-modrinth");
+    add_server(&home, "survival");
+    let panel = Panel::start_with(&home, &common::modrinth_api());
+    create_admin(&panel).await;
+    let mut chrome = browser(&home).await;
+    let page = chrome.new_page(panel.url.as_str()).await.unwrap();
+    fill(&page, "#login-username", "admin").await;
+    fill(&page, "#login-password", PASSWORD).await;
+    click(&page, "#login-submit").await;
+    click(&page, "#server-survival").await;
+    click(&page, "#nav-plugins").await;
+    wait_for_text(&page, "#plugin-list", "No plugins yet").await;
+    fill(&page, "#modrinth-query", "essentials").await;
+    click(&page, "#modrinth-search").await;
+    wait_for_text(&page, "#found-0", "EssentialsX").await;
+    wait_for_text(&page, "#found-0", "The essential plugin").await;
+    assert_eq!(
+        text(&page, "#found-1-install").await,
+        "Not for this version"
+    );
+    click(&page, "#found-0-install").await;
+    wait_for_text(
+        &page,
+        "#plugins-message",
+        "Installed EssentialsX-2.21.0.jar, Vault.jar",
+    )
+    .await;
+    wait_for_text(&page, "#plugin-1 .name", "Vault.jar").await;
+    rusqlite::Connection::open(home.join("blocky.db"))
+        .unwrap()
+        .execute(
+            "UPDATE downloads SET version = 'ess1' WHERE project = 'P_ESS'",
+            [],
+        )
+        .unwrap();
+    click(&page, "#nav-console").await;
+    click(&page, "#nav-plugins").await;
+    wait_for_text(&page, "#plugin-0-update", "Update to 2.21.0").await;
+    click(&page, "#plugin-0-update").await;
+    wait_for_text(
+        &page,
+        "#plugins-message",
+        "Updated EssentialsX-2.21.0.jar to 2.21.0",
+    )
+    .await;
+    chrome.close().await.unwrap();
+}

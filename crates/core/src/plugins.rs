@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use crate::servers::{Error, load};
 use crate::{ServerStatus, ServerType};
 
-const DISABLED: &str = ".disabled";
+pub(crate) const DISABLED: &str = ".disabled";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plugin {
@@ -17,7 +17,7 @@ pub fn supported(server_type: ServerType) -> bool {
     matches!(server_type, ServerType::Paper | ServerType::Purpur)
 }
 
-fn folder(home: &Path, server: &str) -> Result<PathBuf, Error> {
+pub(crate) fn folder(home: &Path, server: &str) -> Result<PathBuf, Error> {
     let found = load(home, server)?;
     if !supported(found.server_type) {
         return Err(Error::NoPlugins(server.to_string()));
@@ -25,7 +25,7 @@ fn folder(home: &Path, server: &str) -> Result<PathBuf, Error> {
     Ok(found.directory.join("server/plugins"))
 }
 
-fn jar(name: &str) -> Result<&str, Error> {
+pub(crate) fn jar(name: &str) -> Result<&str, Error> {
     let plain = !name.contains(['/', '\\']) && name.len() > 4 && name.ends_with(".jar");
     if plain {
         Ok(name)
@@ -94,6 +94,7 @@ pub fn remove(home: &Path, server: &str, name: &str) -> Result<(), Error> {
         removed = true;
     }
     if removed {
+        crate::db::forget_download(home, server, name)?;
         record(home, server, Kind::Plugin, format!("Deleted plugin {name}"));
         Ok(())
     } else {

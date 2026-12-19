@@ -8,7 +8,8 @@ use crate::{MinecraftServer, RuntimeType, ServerId, ServerStatus, ServerType};
 
 pub const PAPER_API: &str = "https://fill.papermc.io";
 pub const MOJANG_API: &str = "https://piston-meta.mojang.com";
-const USER_AGENT: &str = concat!(
+pub const MODRINTH_API: &str = "https://api.modrinth.com";
+pub(crate) const USER_AGENT: &str = concat!(
     "blocky/",
     env!("CARGO_PKG_VERSION"),
     " (https://github.com/mati9012/blocky)"
@@ -63,6 +64,8 @@ pub enum Error {
     NoPlugins(String),
     #[error("{0} is not a plugin .jar file")]
     NotAPlugin(String),
+    #[error("{0} has no version for {1} {2}")]
+    NoCompatibleVersion(String, String, String),
     #[error("server {0} has no plugin {1}")]
     PluginNotFound(String, String),
     #[error("{0} is not a Minecraft player name")]
@@ -89,6 +92,27 @@ pub enum Error {
 pub struct Sources {
     pub paper: String,
     pub mojang: String,
+    pub modrinth: String,
+}
+
+impl Sources {
+    pub fn at(base: &str) -> Self {
+        Self {
+            paper: base.into(),
+            mojang: base.into(),
+            modrinth: base.into(),
+        }
+    }
+}
+
+impl Default for Sources {
+    fn default() -> Self {
+        Self {
+            paper: PAPER_API.into(),
+            mojang: MOJANG_API.into(),
+            modrinth: MODRINTH_API.into(),
+        }
+    }
 }
 
 pub struct NewServer {

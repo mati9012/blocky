@@ -30,10 +30,7 @@ fn home(test: &str, servers: &[(&str, &str, &str)]) -> PathBuf {
 }
 
 fn offline() -> Sources {
-    Sources {
-        paper: "http://127.0.0.1:9".into(),
-        mojang: "http://127.0.0.1:9".into(),
-    }
+    Sources::at("http://127.0.0.1:9")
 }
 
 fn open_look(cx: &mut TestAppContext, look: Look) -> (WindowHandle<Root>, Entity<Blocky>) {

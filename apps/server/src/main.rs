@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use blocky_core::servers::{MOJANG_API, PAPER_API, Sources};
+use blocky_core::servers::Sources;
 use clap::Parser;
 
 #[derive(Parser)]
@@ -17,10 +17,12 @@ struct Args {
         help = "Java executable [default: $JAVA_HOME/bin/java, then java]"
     )]
     java: Option<PathBuf>,
-    #[arg(long, default_value = PAPER_API)]
-    paper_api: String,
-    #[arg(long, default_value = MOJANG_API)]
-    mojang_api: String,
+    #[arg(
+        long,
+        hide = true,
+        help = "Base URL that replaces every download API, for tests"
+    )]
+    api: Option<String>,
 }
 
 #[tokio::main]
@@ -34,10 +36,7 @@ async fn main() -> std::process::ExitCode {
         return std::process::ExitCode::FAILURE;
     };
     let java = blocky_core::java::find(args.java);
-    let sources = Sources {
-        paper: args.paper_api,
-        mojang: args.mojang_api,
-    };
+    let sources = args.api.as_deref().map(Sources::at).unwrap_or_default();
     match blocky_server::serve(home, java, sources, &args.host, args.port).await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
