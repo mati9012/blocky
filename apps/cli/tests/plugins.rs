@@ -58,7 +58,7 @@ fn lists_enables_disables_adds_and_deletes_plugins() {
     plugins(&home, &["enable", "missing.jar"])
         .assert()
         .failure()
-        .stderr("error: server survival has no plugin missing.jar\n");
+        .stderr("error: missing.jar is not installed on server survival\n");
     plugins(&home, &["disable", "../../metadata.json"])
         .assert()
         .failure()
@@ -102,7 +102,7 @@ fn vanilla_servers_have_no_plugins() {
     plugins(&home, &[])
         .assert()
         .failure()
-        .stderr("error: server survival does not support plugins; use Paper or Purpur\n");
+        .stderr("error: server survival is Vanilla and runs no plugins or mods\n");
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn searches_installs_and_updates_plugins_from_modrinth() {
     run(&["updates"])
         .assert()
         .success()
-        .stdout("All Modrinth plugins are up to date\n");
+        .stdout("Everything from Modrinth is up to date\n");
 
     rusqlite::Connection::open(home.join("blocky.db"))
         .unwrap()
@@ -222,11 +222,11 @@ fn searches_installs_and_updates_plugins_from_modrinth() {
     run(&["updates"])
         .assert()
         .success()
-        .stdout("All Modrinth plugins are up to date\n");
+        .stdout("Everything from Modrinth is up to date\n");
     run(&["update", "Essentials.jar"])
         .assert()
         .failure()
-        .stderr("error: server survival has no plugin Essentials.jar\n");
+        .stderr("error: Essentials.jar is not installed on server survival\n");
     plugins(&home, &["rm", "Vault.jar", "--yes"])
         .assert()
         .success();
@@ -234,4 +234,80 @@ fn searches_installs_and_updates_plugins_from_modrinth() {
         .assert()
         .success()
         .stdout("Installed EssentialsX-2.21.0.jar, Vault.jar\n");
+}
+
+const FABRIC_FILTER: &str = "loaders=%5B%22fabric%22%5D&game_versions=%5B%221.21.4%22%5D";
+
+#[test]
+fn installs_mods_with_their_dependencies_on_a_fabric_server() {
+    let home = home("mods", "fabric");
+    let api = api::fake_api(|base| {
+        let version = |id: &str, project: &str, file: &str, needs: &str| {
+            format!(
+                r#"[{{"id":"{id}","project_id":"{project}","version_number":"1.0","files":[{{"url":"{base}/files/{file}","filename":"{file}","primary":true}}],"dependencies":[{needs}]}}]"#
+            )
+            .into_bytes()
+        };
+        vec![
+            (
+                "/v2/search".into(),
+                br#"{"hits":[{"slug":"sodium","title":"Sodium","description":"Fast rendering","downloads":9000,"versions":["1.21.4"]}]}"#.to_vec(),
+            ),
+            (
+                format!("/v2/project/sodium/version?{FABRIC_FILTER}"),
+                version(
+                    "s1",
+                    "P_SODIUM",
+                    "sodium-fabric.jar",
+                    r#"{"project_id":"P_FABRIC_API","version_id":null,"dependency_type":"required"}"#,
+                ),
+            ),
+            (
+                format!("/v2/project/P_FABRIC_API/version?{FABRIC_FILTER}"),
+                version("f1", "P_FABRIC_API", "fabric-api.jar", ""),
+            ),
+            ("/files/sodium-fabric.jar".into(), b"sodium".to_vec()),
+            ("/files/fabric-api.jar".into(), b"fabric-api".to_vec()),
+        ]
+    });
+    let mods = |args: &[&str]| {
+        let mut command = Command::cargo_bin("blocky").unwrap();
+        command
+            .arg("--home")
+            .arg(&home)
+            .args(["mods", "survival"])
+            .args(args)
+            .args(["--api", &api]);
+        command
+    };
+    mods(&[])
+        .assert()
+        .success()
+        .stdout("Nothing installed yet\n");
+    mods(&["search", "sodium"])
+        .assert()
+        .success()
+        .stdout("sodium\tSodium\t9000 downloads\tcompatible\n");
+    mods(&["install", "sodium"])
+        .assert()
+        .success()
+        .stdout("Installed sodium-fabric.jar, fabric-api.jar\n");
+    let folder = home.join("servers/survival/server/mods");
+    assert_eq!(
+        std::fs::read(folder.join("fabric-api.jar")).unwrap(),
+        b"fabric-api"
+    );
+    mods(&["disable", "sodium-fabric.jar"])
+        .assert()
+        .success()
+        .stdout("Disabled sodium-fabric.jar\n");
+    mods(&[])
+        .assert()
+        .success()
+        .stdout("fabric-api.jar\tenabled\t10\nsodium-fabric.jar\tdisabled\t6\n");
+    assert!(
+        !home
+            .join("servers/survival/server/plugins/sodium-fabric.jar")
+            .exists()
+    );
 }

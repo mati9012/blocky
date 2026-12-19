@@ -265,6 +265,19 @@ impl Blocky {
             .collect()
     }
 
+    pub fn modded(&self) -> bool {
+        self.selected_server()
+            .is_some_and(|server| blocky_core::plugins::modded(server.server_type))
+    }
+
+    pub fn page_title(&self, page: Page) -> &'static str {
+        if page == Page::Plugins && self.modded() {
+            "Mods"
+        } else {
+            page.title()
+        }
+    }
+
     pub fn selected_server(&self) -> Option<&MinecraftServer> {
         self.selected
             .as_ref()
@@ -574,8 +587,13 @@ impl Blocky {
                 )
             })
             .children(pages.iter().map(|&page| {
-                item(page.nav_id(), page.title(), page.icon(), page == current)
-                    .on_click(cx.listener(move |this, _, window, cx| this.go(page, window, cx)))
+                item(
+                    page.nav_id(),
+                    self.page_title(page),
+                    page.icon(),
+                    page == current,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| this.go(page, window, cx)))
             }))
             .child(div().flex_1())
             .child(self.bell(p, cx))

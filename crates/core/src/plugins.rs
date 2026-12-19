@@ -14,7 +14,21 @@ pub struct Plugin {
 }
 
 pub fn supported(server_type: ServerType) -> bool {
-    matches!(server_type, ServerType::Paper | ServerType::Purpur)
+    server_type != ServerType::Vanilla
+}
+
+pub fn modded(server_type: ServerType) -> bool {
+    matches!(
+        server_type,
+        ServerType::Fabric | ServerType::Forge | ServerType::NeoForge
+    )
+}
+
+pub(crate) fn noun(home: &Path, server: &str) -> &'static str {
+    match load(home, server) {
+        Ok(found) if modded(found.server_type) => "mod",
+        _ => "plugin",
+    }
 }
 
 pub(crate) fn folder(home: &Path, server: &str) -> Result<PathBuf, Error> {
@@ -22,7 +36,12 @@ pub(crate) fn folder(home: &Path, server: &str) -> Result<PathBuf, Error> {
     if !supported(found.server_type) {
         return Err(Error::NoPlugins(server.to_string()));
     }
-    Ok(found.directory.join("server/plugins"))
+    let name = if modded(found.server_type) {
+        "mods"
+    } else {
+        "plugins"
+    };
+    Ok(found.directory.join("server").join(name))
 }
 
 pub(crate) fn jar(name: &str) -> Result<&str, Error> {
@@ -78,7 +97,8 @@ pub fn set_enabled(home: &Path, server: &str, name: &str, enabled: bool) -> Resu
     }
     std::fs::rename(from, to)?;
     let state = if enabled { "Enabled" } else { "Disabled" };
-    record(home, server, Kind::Plugin, format!("{state} plugin {name}"));
+    let noun = noun(home, server);
+    record(home, server, Kind::Plugin, format!("{state} {noun} {name}"));
     Ok(())
 }
 
@@ -95,7 +115,8 @@ pub fn remove(home: &Path, server: &str, name: &str) -> Result<(), Error> {
     }
     if removed {
         crate::db::forget_download(home, server, name)?;
-        record(home, server, Kind::Plugin, format!("Deleted plugin {name}"));
+        let noun = noun(home, server);
+        record(home, server, Kind::Plugin, format!("Deleted {noun} {name}"));
         Ok(())
     } else {
         Err(Error::PluginNotFound(server.to_string(), name.to_string()))
@@ -122,7 +143,8 @@ pub fn add(home: &Path, server: &str, source: &Path, overwrite: bool) -> Result<
     if disabled.exists() {
         std::fs::remove_file(disabled)?;
     }
-    record(home, server, Kind::Plugin, format!("Added plugin {name}"));
+    let noun = noun(home, server);
+    record(home, server, Kind::Plugin, format!("Added {noun} {name}"));
     Ok(name.to_string())
 }
 

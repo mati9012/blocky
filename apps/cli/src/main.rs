@@ -88,7 +88,10 @@ enum Command {
         #[command(subcommand)]
         action: Option<BackupAction>,
     },
-    #[command(about = "List a Paper server's plugins, or add, enable, disable and delete them")]
+    #[command(
+        alias = "mods",
+        about = "List a server's plugins or mods, or find, add, update, enable, disable and delete them"
+    )]
     Plugins {
         name: String,
         #[command(subcommand)]
@@ -205,29 +208,29 @@ enum PropertiesAction {
 
 #[derive(Subcommand)]
 enum PluginAction {
-    #[command(about = "Copy a local .jar file into the plugins folder")]
+    #[command(about = "Copy a local .jar file into the plugins or mods folder")]
     Add {
         path: std::path::PathBuf,
         #[arg(long, help = "Replace a plugin with the same file name")]
         force: bool,
     },
-    #[command(about = "Search Modrinth for plugins that fit the server")]
+    #[command(about = "Search Modrinth for plugins or mods that fit the server")]
     Search { query: String },
     #[command(
-        about = "Install the newest Modrinth version that fits the server, with its required plugins"
+        about = "Install the newest Modrinth version that fits the server, with what it requires"
     )]
     Install { project: String },
-    #[command(about = "List Modrinth plugins that have a newer version")]
+    #[command(about = "List plugins or mods from Modrinth that have a newer version")]
     Updates,
     #[command(
-        about = "Update a Modrinth plugin after backing up the server; the server must be stopped"
+        about = "Update a plugin or mod from Modrinth after backing up the server; the server must be stopped"
     )]
     Update { plugin: String },
-    #[command(about = "Enable a disabled plugin")]
+    #[command(about = "Enable a disabled plugin or mod")]
     Enable { plugin: String },
-    #[command(about = "Disable a plugin without deleting it")]
+    #[command(about = "Disable a plugin or mod without deleting it")]
     Disable { plugin: String },
-    #[command(about = "Delete a plugin")]
+    #[command(about = "Delete a plugin or mod")]
     Rm {
         plugin: String,
         #[arg(long, help = "Do not ask for confirmation")]
@@ -609,7 +612,7 @@ async fn plugins_command(
         None => {
             let list = plugins::list(home, name)?;
             if list.is_empty() {
-                println!("No plugins yet");
+                println!("Nothing installed yet");
             }
             for plugin in list {
                 let state = if plugin.enabled {
@@ -646,7 +649,7 @@ async fn plugins_command(
         Some(PluginAction::Updates) => {
             let updates = modrinth::updates(home, sources, name).await?;
             if updates.is_empty() {
-                println!("All Modrinth plugins are up to date");
+                println!("Everything from Modrinth is up to date");
             }
             for update in updates {
                 println!("{}\t{}", update.file, update.version);
@@ -673,7 +676,7 @@ async fn plugins_command(
             format!("Disabled {plugin}")
         }
         Some(PluginAction::Rm { plugin, yes }) => {
-            if !yes && !confirm(&format!("Delete plugin {plugin}?"))? {
+            if !yes && !confirm(&format!("Delete {plugin}?"))? {
                 println!("Kept {plugin}");
                 return Ok(());
             }

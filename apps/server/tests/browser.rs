@@ -792,3 +792,51 @@ async fn administrator_sees_join_addresses_and_changes_the_port() {
     assert!(hidden(&page, "#copy-public").await);
     chrome.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn fabric_servers_show_mods_from_modrinth() {
+    let home = home("browser-mods");
+    add_server(&home, "modded");
+    let metadata = home.join("servers/modded/metadata.json");
+    let text_before = std::fs::read_to_string(&metadata).unwrap();
+    std::fs::write(&metadata, text_before.replace("\"paper\"", "\"fabric\"")).unwrap();
+    let api = common::serve_routes(|base| {
+        vec![
+            (
+                "/v2/search".into(),
+                br#"{"hits":[{"slug":"sodium","title":"Sodium","description":"Fast rendering","downloads":9000,"versions":["1.21.4"]}]}"#.to_vec(),
+            ),
+            (
+                "/v2/project/sodium/version?loaders=%5B%22fabric%22%5D&game_versions=%5B%221.21.4%22%5D".into(),
+                format!(r#"[{{"id":"s1","project_id":"P_SODIUM","version_number":"1.0","files":[{{"url":"{base}/sodium.jar","filename":"sodium.jar","primary":true}}],"dependencies":[]}}]"#).into_bytes(),
+            ),
+            ("/sodium.jar".into(), b"sodium".to_vec()),
+        ]
+    });
+    let panel = Panel::start_with(&home, &api);
+    create_admin(&panel).await;
+    let mut chrome = browser(&home).await;
+    let page = chrome.new_page(panel.url.as_str()).await.unwrap();
+    fill(&page, "#login-username", "admin").await;
+    fill(&page, "#login-password", PASSWORD).await;
+    click(&page, "#login-submit").await;
+    click(&page, "#server-modded").await;
+    wait_for_text(&page, "#nav-plugins", "Mods").await;
+    click(&page, "#nav-plugins").await;
+    wait_for_text(&page, "#plugin-list", "No mods yet").await;
+    assert_eq!(text(&page, "#page-title").await, "Mods");
+    assert_eq!(
+        text(&page, "#modrinth-title").await,
+        "Find mods on Modrinth"
+    );
+    fill(&page, "#modrinth-query", "sodium").await;
+    click(&page, "#modrinth-search").await;
+    wait_for_text(&page, "#found-0", "Sodium").await;
+    click(&page, "#found-0-install").await;
+    wait_for_text(&page, "#plugins-message", "Installed sodium.jar").await;
+    assert_eq!(
+        std::fs::read(home.join("servers/modded/server/mods/sodium.jar")).unwrap(),
+        b"sodium"
+    );
+    chrome.close().await.unwrap();
+}

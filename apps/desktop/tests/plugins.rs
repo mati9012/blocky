@@ -190,3 +190,40 @@ fn installs_and_updates_plugins_from_modrinth(cx: &mut TestAppContext) {
     );
     assert!(!shown(cx, window, "plugin-0-update"));
 }
+
+#[gpui_kit::test]
+fn fabric_servers_manage_mods(cx: &mut TestAppContext) {
+    let home = home("mods", "fabric");
+    let api = api::fake_api(|base| {
+        vec![
+            (
+                "/v2/search".into(),
+                br#"{"hits":[{"slug":"sodium","title":"Sodium","description":"Fast rendering","downloads":9000,"versions":["1.21.4"]}]}"#.to_vec(),
+            ),
+            (
+                "/v2/project/sodium/version?loaders=%5B%22fabric%22%5D&game_versions=%5B%221.21.4%22%5D".into(),
+                format!(r#"[{{"id":"s1","project_id":"P_SODIUM","version_number":"1.0","files":[{{"url":"{base}/sodium.jar","filename":"sodium.jar","primary":true}}],"dependencies":[]}}]"#).into_bytes(),
+            ),
+            ("/sodium.jar".into(), b"sodium".to_vec()),
+        ]
+    });
+    let window = open_with(cx, &home, Sources::at(&api));
+    assert_eq!(label(cx, window, "nav-plugins"), "Mods");
+    click(cx, window, "nav-plugins");
+    assert_eq!(label(cx, window, "plugin-add"), "Add mod");
+    assert!(!shown(cx, window, "plugin-0"));
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.click("modrinth-query", cx);
+        window.input("sodium", cx);
+    })
+    .unwrap();
+    click(cx, window, "modrinth-search");
+    click(cx, window, "found-0-install");
+    assert_eq!(label(cx, window, "plugins-message"), "Installed sodium.jar");
+    assert_eq!(label(cx, window, "plugin-0"), "sodium.jar");
+    assert_eq!(
+        std::fs::read(home.join("servers/survival/server/mods/sodium.jar")).unwrap(),
+        b"sodium"
+    );
+}

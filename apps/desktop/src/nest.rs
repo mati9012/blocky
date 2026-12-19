@@ -250,7 +250,7 @@ fn sidebar(view: &Blocky, page: Page, p: &Palette, dark: bool, cx: &mut Context<
         .children(pages.iter().map(|&target| {
             nav_item(
                 target.nav_id(),
-                target.title(),
+                view.page_title(target),
                 target.icon(),
                 target == page,
                 p,

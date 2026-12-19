@@ -30,7 +30,7 @@ pub struct Catalog {
 impl Catalog {
     pub fn new(window: &mut Window, cx: &mut Context<Blocky>) -> Self {
         Self {
-            query: cx.new(|cx| InputState::new(window, cx).placeholder("Search plugins")),
+            query: cx.new(|cx| InputState::new(window, cx).placeholder("Search Modrinth")),
             found: Vec::new(),
             updates: Vec::new(),
         }
@@ -171,7 +171,7 @@ impl Blocky {
     fn confirm_plugin_delete(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         let answer = window.prompt(
             PromptLevel::Warning,
-            &format!("Delete plugin {name}?"),
+            &format!("Delete {name}?"),
             Some("This cannot be undone."),
             &["Delete", "Cancel"],
             cx,
@@ -263,6 +263,24 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
     let Some(shelf) = view.plugins.as_ref() else {
         return div().into_any_element();
     };
+    let modded = view.modded();
+    let words = if modded {
+        Words {
+            plural: "mods",
+            add: "Add mod",
+            heading: "Mods",
+            empty: "No mods yet",
+            hint: "Drop .jar files here. The mod loader loads every .jar in the mods folder; disabled mods stay on disk as .jar.disabled.",
+        }
+    } else {
+        Words {
+            plural: "plugins",
+            add: "Add plugin",
+            heading: "Plugins",
+            empty: "No plugins yet",
+            hint: "Drop .jar files here. Disabled plugins stay on disk as .jar.disabled.",
+        }
+    };
     let message = shelf.message.clone().map(|(text, ok)| {
         div()
             .id("plugins-message")
@@ -272,7 +290,7 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
             .text_color(if ok { p.ok } else { p.warn })
             .child(text)
     });
-    let catalog = catalog(view, p, cx);
+    let catalog = catalog(view, modded, p, cx);
     let rows = shelf.list.iter().enumerate().map(|(index, plugin)| {
         let (switched, deleted) = (plugin.name.clone(), plugin.name.clone());
         let update = view
@@ -368,7 +386,7 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
     let empty = shelf
         .list
         .is_empty()
-        .then(|| div().text_color(p.muted).child("No plugins yet"));
+        .then(|| div().text_color(p.muted).child(words.empty));
     div()
         .id("plugins-page")
         .size_full()
@@ -388,11 +406,11 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
                         .flex_1()
                         .text_size(px(30.))
                         .font_weight(FontWeight::EXTRA_BOLD)
-                        .child(format!("{} plugins", shelf.server)),
+                        .child(format!("{} {}", shelf.server, words.plural)),
                 )
                 .children(message)
                 .child(
-                    button("plugin-add", "Add plugin", IconName::Plus, p)
+                    button("plugin-add", words.add, IconName::Plus, p)
                         .bg(p.accent)
                         .text_color(white())
                         .on_click(
@@ -401,16 +419,17 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
                 ),
         )
         .child(
-            card("plugin-list", "Plugins", p)
+            card("plugin-list", words.heading, p)
                 .test_support()
                 .drag_over::<ExternalPaths>(|style, _, _, _| style.opacity(0.7))
                 .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                     this.add_plugins(paths.paths().to_vec(), window, cx)
                 }))
                 .child(
-                    div().text_size(px(13.)).text_color(p.muted).child(
-                        "Drop .jar files here. Disabled plugins stay on disk as .jar.disabled.",
-                    ),
+                    div()
+                        .text_size(px(13.))
+                        .text_color(p.muted)
+                        .child(words.hint),
                 )
                 .children(empty)
                 .children(rows),
@@ -419,7 +438,15 @@ pub fn render(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElemen
         .into_any_element()
 }
 
-fn catalog(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElement {
+struct Words {
+    plural: &'static str,
+    add: &'static str,
+    heading: &'static str,
+    empty: &'static str,
+    hint: &'static str,
+}
+
+fn catalog(view: &Blocky, modded: bool, p: &Palette, cx: &mut Context<Blocky>) -> AnyElement {
     let results = view
         .catalog
         .found
@@ -483,7 +510,12 @@ fn catalog(view: &Blocky, p: &Palette, cx: &mut Context<Blocky>) -> AnyElement {
                 )
                 .child(install)
         });
-    card("modrinth-card", "Find plugins on Modrinth", p)
+    let heading = if modded {
+        "Find mods on Modrinth"
+    } else {
+        "Find plugins on Modrinth"
+    };
+    card("modrinth-card", heading, p)
         .child(
             div()
                 .flex()

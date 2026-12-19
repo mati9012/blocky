@@ -148,7 +148,9 @@ const PAGES = [
   ["settings", "Settings", "settings"],
 ];
 const THUMBS = { paper: "survival", purpur: "survival", fabric: "modded", forge: "modded", neoforge: "modded", vanilla: "creative" };
-const hasPlugins = (server) => ["paper", "purpur"].includes(server.type);
+const hasPlugins = (server) => server.type !== "vanilla";
+const modded = (server) => ["fabric", "forge", "neoforge"].includes(server.type);
+const pageLabel = (server, page, label) => (page === "plugins" && modded(server) ? "Mods" : label);
 const kind = (server) => `${KINDS[server.type]} · ${server.version}`;
 
 function link(id, href, label, glyph, active, extra = []) {
@@ -246,7 +248,7 @@ function renderNav(server, view, count) {
       element("span", { className: "muted", id: "sidebar-kind", textContent: `${kind(server)} · ${LABELS[server.status] || server.status}` }),
     ]),
     ...PAGES.filter(([page]) => (page !== "plugins" || hasPlugins(server)) && (role !== "viewer" || !VIEWER_HIDDEN.includes(page))).map(([page, label, glyph]) =>
-      link(`nav-${page}`, page === "overview" ? `#/servers/${server.name}` : `#/servers/${server.name}/${page}`, label, glyph,
+      link(`nav-${page}`, page === "overview" ? `#/servers/${server.name}` : `#/servers/${server.name}/${page}`, pageLabel(server, page, label), glyph,
         page === view || (page === "files" && view === "edit"))),
   );
 }
@@ -887,8 +889,15 @@ async function showBackups(name) {
   await refresh();
 }
 
-async function showPlugins(name) {
+async function showPlugins(name, _path, server) {
   tab("plugins-tab");
+  const noun = modded(server) ? "mod" : "plugin";
+  if (noun === "mod") {
+    document.getElementById("plugins-hint").textContent = "The mod loader loads every .jar in the mods folder. Disabled mods stay on disk as .jar.disabled.";
+    document.getElementById("plugin-upload").textContent = "Upload mod";
+    document.getElementById("modrinth-title").textContent = "Find mods on Modrinth";
+    document.getElementById("modrinth-query").placeholder = "Search mods";
+  }
   const base = `/servers/${name}/plugins`;
   const message = document.getElementById("plugins-message");
   const list = document.getElementById("plugin-list");
@@ -908,7 +917,7 @@ async function showPlugins(name) {
   const refresh = async () => {
     const plugins = await api(base);
     list.replaceChildren();
-    if (plugins.length === 0) list.append(element("p", { className: "empty", textContent: "No plugins yet" }));
+    if (plugins.length === 0) list.append(element("p", { className: "empty", textContent: `No ${noun}s yet` }));
     plugins.forEach((plugin, index) => {
       const action = (label, work) => {
         const button = element("button", { type: "button", className: "small", textContent: label, id: `plugin-${index}-${label.toLowerCase()}` });
@@ -924,7 +933,7 @@ async function showPlugins(name) {
           ? action("Disable", () => api(`${path}/disable`, {}))
           : action("Enable", () => api(`${path}/enable`, {})),
         action("Delete", async () => {
-          const sure = await ask(`Delete plugin ${plugin.name}? This cannot be undone.`, null, "Delete");
+          const sure = await ask(`Delete ${noun} ${plugin.name}? This cannot be undone.`, null, "Delete");
           return sure ? api(path, {}, "DELETE") : null;
         }),
       ]));
@@ -1104,9 +1113,9 @@ async function showServer(name, view = "overview", path = "") {
   });
   if (view === "overview") return showOverview(server);
   const page = PAGES.find(([page]) => page === (view === "edit" ? "files" : view));
-  document.getElementById("page-title").textContent = page ? page[1] : name;
+  document.getElementById("page-title").textContent = page ? pageLabel(server, page[0], page[1]) : name;
   const pages = { console: showConsole, settings: showSettings, logs: showLogs, files: showFiles, edit: showEditor, backups: showBackups, network: showNetwork, players: showPlayers, plugins: showPlugins };
-  return pages[view]?.(name, path);
+  return pages[view]?.(name, path, server);
 }
 
 async function route() {

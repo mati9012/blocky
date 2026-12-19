@@ -69,7 +69,7 @@ async fn lists_switches_uploads_and_deletes_plugins() {
         call(admin.delete(url("/LuckPerms.jar"))).await,
         (
             404,
-            json!({"error": "server survival has no plugin LuckPerms.jar"})
+            json!({"error": "LuckPerms.jar is not installed on server survival"})
         )
     );
     assert_eq!(call(reqwest::Client::new().get(url(""))).await.0, 401);

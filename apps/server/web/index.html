@@ -249,7 +249,7 @@
 
 <template id="plugins-tab">
   <div class="head">
-    <p class="muted grow">Paper loads every .jar in the plugins folder. Disabled plugins stay on disk as .jar.disabled.</p>
+    <p class="muted grow" id="plugins-hint">Paper loads every .jar in the plugins folder. Disabled plugins stay on disk as .jar.disabled.</p>
     <button type="button" id="plugin-upload">Upload plugin</button>
     <input type="file" id="plugin-input" accept=".jar" multiple hidden>
   </div>
@@ -262,7 +262,7 @@
   <p class="message" id="plugins-message" role="status"></p>
   <div class="card list" id="plugin-list"></div>
   <form class="card section" id="modrinth-form">
-    <h2>Find plugins on Modrinth</h2>
+    <h2 id="modrinth-title">Find plugins on Modrinth</h2>
     <div class="row-form">
       <input id="modrinth-query" placeholder="Search plugins" autocomplete="off" aria-label="Search Modrinth" required>
       <button type="submit" id="modrinth-search">Search</button>

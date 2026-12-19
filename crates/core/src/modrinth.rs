@@ -62,6 +62,9 @@ struct Dependency {
 fn loaders(server_type: ServerType) -> &'static [&'static str] {
     match server_type {
         ServerType::Purpur => &["purpur", "paper", "spigot", "bukkit"],
+        ServerType::Fabric => &["fabric"],
+        ServerType::Forge => &["forge"],
+        ServerType::NeoForge => &["neoforge"],
         _ => &["paper", "spigot", "bukkit"],
     }
 }
@@ -86,7 +89,12 @@ pub async fn search(
         .iter()
         .map(|loader| format!("categories:{loader}"))
         .collect();
-    let facets = serde_json::to_string(&[vec!["project_type:plugin".to_string()], categories])?;
+    let project_type = if crate::plugins::modded(found.server_type) {
+        "project_type:mod"
+    } else {
+        "project_type:plugin"
+    };
+    let facets = serde_json::to_string(&[vec![project_type.to_string()], categories])?;
     let hits: Hits = client()?
         .get(format!("{}/v2/search", sources.modrinth))
         .query(&[("query", query), ("limit", "20"), ("facets", &facets)])
@@ -182,7 +190,10 @@ pub async fn install(
             home,
             server,
             Kind::Plugin,
-            format!("Installed plugin {name} from Modrinth"),
+            format!(
+                "Installed {} {name} from Modrinth",
+                crate::plugins::noun(home, server)
+            ),
         );
         installed.push(name);
         let have: Vec<String> = crate::db::downloads(home, server)?
@@ -271,7 +282,11 @@ pub async fn update(
         home,
         server,
         Kind::Plugin,
-        format!("Updated plugin {file} to {}", newest.version_number),
+        format!(
+            "Updated {} {file} to {}",
+            crate::plugins::noun(home, server),
+            newest.version_number
+        ),
     );
     Ok(Update {
         file: name,

@@ -68,13 +68,13 @@ pub enum Error {
     NotText(String),
     #[error("server {0} is already running in {1}")]
     Busy(String, String),
-    #[error("server {0} does not support plugins; use Paper or Purpur")]
+    #[error("server {0} is Vanilla and runs no plugins or mods")]
     NoPlugins(String),
     #[error("{0} is not a plugin .jar file")]
     NotAPlugin(String),
     #[error("{0} has no version for {1} {2}")]
     NoCompatibleVersion(String, String, String),
-    #[error("server {0} has no plugin {1}")]
+    #[error("{1} is not installed on server {0}")]
     PluginNotFound(String, String),
     #[error("{0} is not a Minecraft player name")]
     InvalidPlayer(String),
