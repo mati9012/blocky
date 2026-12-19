@@ -88,7 +88,7 @@ Pobierz z [najnowszego wydania](https://github.com/mati9012/blocky/releases/late
 | Windows | `blocky-desktop-windows-x86_64.exe` |
 | Linux x86_64 / ARM64 | `blocky-desktop-linux-x86_64` / `blocky-desktop-linux-aarch64` |
 
-Wydania nie są jeszcze podpisane. Jeśli macOS nie chce otworzyć aplikacji, wpisz:
+Wydania nie są jeszcze podpisane certyfikatem Apple Developer ID. Przy pierwszym otwarciu macOS powie, że nie może zweryfikować dewelopera: kliknij Gotowe, otwórz **Ustawienia systemowe → Prywatność i ochrona** i kliknij **Otwórz mimo to**. Możesz też wpisać:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Blocky.app

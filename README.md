@@ -85,7 +85,7 @@ Download from the [latest release](https://github.com/mati9012/blocky/releases/l
 | Windows | `blocky-desktop-windows-x86_64.exe` |
 | Linux x86_64 / ARM64 | `blocky-desktop-linux-x86_64` / `blocky-desktop-linux-aarch64` |
 
-The builds are not signed yet. On macOS, if Gatekeeper refuses to open the app, run:
+The builds are not signed with an Apple Developer ID yet. The first time you open Blocky, macOS says it cannot verify the developer: click Done, then open **System Settings → Privacy & Security** and click **Open Anyway**. Or run:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Blocky.app
