@@ -44,7 +44,7 @@
       <div class="nav" id="nav"></div>
       <div class="grow"></div>
       <div class="footer">
-        <span class="user" id="user-name"></span>
+        <a class="user" id="user-name" href="#/account" title="Change password"></a>
         <div class="bell">
           <button type="button" class="icon-button" id="bell" aria-label="Notifications" aria-expanded="false"><i data-icon="bell"></i><span class="badge" id="bell-count" hidden></span></button>
           <div class="card menu" id="bell-menu" hidden>
@@ -87,6 +87,46 @@
     <h2>Servers</h2>
     <div class="list" id="server-list"></div>
   </section>
+</template>
+
+<template id="users-view">
+  <div class="head">
+    <h1>Users</h1>
+  </div>
+  <form class="card section" id="user-form">
+    <h2>Add user</h2>
+    <div class="row-form">
+      <input id="new-username" placeholder="Username" autocomplete="off" aria-label="Username" required>
+      <input id="new-password" type="password" placeholder="Password, at least 8 characters" autocomplete="new-password" aria-label="Password" required>
+      <select id="new-role" aria-label="Role">
+        <option value="viewer">Viewer</option>
+        <option value="operator" selected>Operator</option>
+        <option value="admin">Admin</option>
+      </select>
+      <button type="submit" id="user-add">Add</button>
+    </div>
+    <p class="muted">Viewer sees status, console, stats and activity. Operator also runs servers and changes their files, plugins, backups, players and settings. Admin also creates and deletes servers and manages users.</p>
+  </form>
+  <form class="card ask" id="ask" hidden>
+    <span id="ask-message"></span>
+    <input id="ask-input" type="password" autocomplete="new-password">
+    <button type="submit" id="ask-submit"></button>
+    <button type="button" class="quiet" id="ask-cancel">Cancel</button>
+  </form>
+  <p class="message" id="users-message" role="status"></p>
+  <section class="card list" id="user-list"></section>
+</template>
+
+<template id="account-view">
+  <div class="head">
+    <h1>Change password</h1>
+  </div>
+  <form class="card section" id="password-form">
+    <label>Current password<input id="current-password" type="password" autocomplete="current-password" required></label>
+    <label>New password<input id="new-own-password" type="password" autocomplete="new-password" minlength="8" required></label>
+    <div><button type="submit" id="password-submit">Change password</button></div>
+    <p class="message" id="password-message" role="status"></p>
+  </form>
 </template>
 
 <template id="activity-view">

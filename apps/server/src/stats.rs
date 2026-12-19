@@ -7,7 +7,7 @@ use blocky_core::stats;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::servers::User;
+use crate::servers::{Operator, User};
 use crate::{Failure, Shared, fail};
 
 pub fn routes() -> Router<Shared> {
@@ -66,7 +66,7 @@ async fn online(
 }
 
 async fn act(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path((name, player, action)): Path<(String, String, String)>,
 ) -> Result<Json<Value>, Failure> {

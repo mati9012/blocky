@@ -14,7 +14,7 @@ use crate::{MinecraftServer, ServerId, ServerStatus};
 const HEARTBEAT: Duration = Duration::from_secs(5);
 const STALE_SECONDS: i64 = 15;
 
-const MIGRATIONS: [&str; 4] = [
+const MIGRATIONS: [&str; 5] = [
     "CREATE TABLE servers (
     name TEXT PRIMARY KEY,
     version TEXT NOT NULL,
@@ -54,6 +54,7 @@ CREATE INDEX samples_by_server ON samples (server, at)",
     message TEXT NOT NULL
 );
 CREATE INDEX activity_by_server ON activity (server, id)",
+    "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'",
 ];
 
 pub fn open(home: &Path) -> Result<Connection, Error> {

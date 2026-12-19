@@ -12,18 +12,44 @@ use blocky_core::{MinecraftServer, ServerStatus};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::auth::{Account, Role};
 use crate::{Failure, Shared, current_user, fail};
 
-pub struct User;
+pub struct User(pub Account);
+pub struct Operator;
+pub struct Admin(pub Account);
+
+fn signed_in(parts: &Parts, app: &Shared, least: Role) -> Result<Account, Failure> {
+    let Some(account) = current_user(app, &parts.headers)? else {
+        return Err(fail(StatusCode::UNAUTHORIZED, "Sign in first"));
+    };
+    if account.role < least {
+        return Err(fail(StatusCode::FORBIDDEN, "Your role does not allow this"));
+    }
+    Ok(account)
+}
 
 impl FromRequestParts<Shared> for User {
     type Rejection = Failure;
 
     async fn from_request_parts(parts: &mut Parts, app: &Shared) -> Result<Self, Failure> {
-        match current_user(app, &parts.headers)? {
-            Some(_) => Ok(User),
-            None => Err(fail(StatusCode::UNAUTHORIZED, "Sign in first")),
-        }
+        signed_in(parts, app, Role::Viewer).map(User)
+    }
+}
+
+impl FromRequestParts<Shared> for Operator {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, app: &Shared) -> Result<Self, Failure> {
+        signed_in(parts, app, Role::Operator).map(|_| Operator)
+    }
+}
+
+impl FromRequestParts<Shared> for Admin {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, app: &Shared) -> Result<Self, Failure> {
+        signed_in(parts, app, Role::Admin).map(Admin)
     }
 }
 
@@ -83,7 +109,7 @@ async fn one(
 }
 
 async fn remove(
-    _: User,
+    _: Admin,
     State(app): State<Shared>,
     Path(name): Path<String>,
 ) -> Result<Json<Value>, Failure> {
@@ -104,7 +130,7 @@ async fn remove(
 }
 
 async fn act(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path((name, action)): Path<(String, String)>,
 ) -> Result<Json<Value>, Failure> {
@@ -136,7 +162,7 @@ struct Input {
 }
 
 async fn console(
-    _: User,
+    User(account): User,
     State(app): State<Shared>,
     Path(name): Path<String>,
     parts: axum::http::HeaderMap,
@@ -149,7 +175,7 @@ async fn console(
     }
     let server = find(&app, &name)?;
     Ok(upgrade
-        .on_upgrade(move |socket| stream(socket, app, server))
+        .on_upgrade(move |socket| stream(socket, app, server, account.role >= Role::Operator))
         .into_response())
 }
 
@@ -162,7 +188,7 @@ fn message(event: &Event, name: &str) -> Option<Message> {
     Some(Message::Text(body.to_string().into()))
 }
 
-async fn stream(mut socket: WebSocket, app: Shared, server: MinecraftServer) {
+async fn stream(mut socket: WebSocket, app: Shared, server: MinecraftServer, typing: bool) {
     let name = server.name.clone();
     let (mut events, history) = {
         let supervisor = app.supervisor.lock().expect("supervisor lock");
@@ -199,7 +225,7 @@ async fn stream(mut socket: WebSocket, app: Shared, server: MinecraftServer) {
                 Some(Ok(Message::Text(text))) => {
                     if let Ok(input) = serde_json::from_str::<Input>(&text) {
                         let command = input.command.trim();
-                        if !command.is_empty() {
+                        if typing && !command.is_empty() {
                             app.supervisor.lock().expect("supervisor lock").send(&name, command);
                         }
                     }

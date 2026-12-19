@@ -34,7 +34,7 @@ async fn setup_needs_the_console_code_and_runs_once() {
     let browser = client();
     assert_eq!(
         status(&browser, &panel).await,
-        json!({"setup": true, "user": null})
+        json!({"setup": true, "user": null, "role": null})
     );
     let (status_code, body) = post(
         &browser,
@@ -69,7 +69,7 @@ async fn setup_needs_the_console_code_and_runs_once() {
     assert_eq!((status_code, body), (200, json!({"user": "admin"})));
     assert_eq!(
         status(&browser, &panel).await,
-        json!({"setup": false, "user": "admin"})
+        json!({"setup": false, "user": "admin", "role": "admin"})
     );
     let (status_code, _) = post(
         &client(),
@@ -84,7 +84,7 @@ async fn setup_needs_the_console_code_and_runs_once() {
     assert_eq!(restarted.code, None);
     assert_eq!(
         status(&client(), &restarted).await,
-        json!({"setup": false, "user": null})
+        json!({"setup": false, "user": null, "role": null})
     );
 }
 

@@ -8,6 +8,7 @@ mod search;
 mod servers;
 mod settings;
 mod stats;
+mod users;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -174,6 +175,7 @@ fn router(app: Shared) -> Router {
         .merge(plugins::routes())
         .merge(activity::routes())
         .merge(search::routes())
+        .merge(users::routes())
         .layer(middleware::from_fn(same_origin))
         .with_state(app)
 }
@@ -218,6 +220,26 @@ async fn same_origin(request: Request, next: Next) -> Response {
     next.run(request).await
 }
 
+fn check_username(username: &str) -> Result<(), Failure> {
+    if username.is_empty() || username.len() > 32 {
+        return Err(fail(
+            StatusCode::BAD_REQUEST,
+            "Username must have 1 to 32 characters",
+        ));
+    }
+    Ok(())
+}
+
+fn check_password(password: &str) -> Result<(), Failure> {
+    if password.chars().count() < 8 {
+        return Err(fail(
+            StatusCode::BAD_REQUEST,
+            "Password must have at least 8 characters",
+        ));
+    }
+    Ok(())
+}
+
 fn session_token(headers: &HeaderMap) -> Option<String> {
     headers
         .get_all(COOKIE)
@@ -229,7 +251,7 @@ fn session_token(headers: &HeaderMap) -> Option<String> {
         .map(|(_, token)| token.to_string())
 }
 
-fn current_user(app: &App, headers: &HeaderMap) -> Result<Option<String>, Error> {
+fn current_user(app: &App, headers: &HeaderMap) -> Result<Option<auth::Account>, Error> {
     match session_token(headers) {
         Some(token) => auth::session_user(&app.home, &token),
         None => Ok(None),
@@ -248,7 +270,12 @@ fn signed_in(token: &str, username: &str) -> Response {
 async fn status(State(app): State<Shared>, headers: HeaderMap) -> Result<Response, Failure> {
     let setup = app.setup_code.lock().expect("setup lock").is_some();
     let user = current_user(&app, &headers)?;
-    Ok(Json(json!({ "setup": setup, "user": user })).into_response())
+    Ok(Json(json!({
+        "setup": setup,
+        "user": user.as_ref().map(|account| &account.name),
+        "role": user.as_ref().map(|account| account.role),
+    }))
+    .into_response())
 }
 
 #[derive(Deserialize)]
@@ -270,18 +297,8 @@ async fn setup(
         ));
     }
     let username = form.username.trim();
-    if username.is_empty() || username.len() > 32 {
-        return Err(fail(
-            StatusCode::BAD_REQUEST,
-            "Username must have 1 to 32 characters",
-        ));
-    }
-    if form.password.chars().count() < 8 {
-        return Err(fail(
-            StatusCode::BAD_REQUEST,
-            "Password must have at least 8 characters",
-        ));
-    }
+    check_username(username)?;
+    check_password(&form.password)?;
     let user = {
         let mut code = app.setup_code.lock().expect("setup lock");
         let Some(expected) = code.as_deref() else {
@@ -293,7 +310,7 @@ async fn setup(
         if !auth::same_code(&form.code, expected) {
             return Err(fail(StatusCode::FORBIDDEN, "Wrong setup code"));
         }
-        let user = auth::create_user(&app.home, username, &form.password)?;
+        let user = auth::create_user(&app.home, username, &form.password, auth::Role::Admin)?;
         *code = None;
         user
     };

@@ -17,7 +17,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
 use crate::auth::{hex, random_bytes};
-use crate::servers::User;
+use crate::servers::Operator;
 use crate::{Failure, Shared, fail};
 
 pub const UPLOAD_LIMIT: usize = 512 * 1024 * 1024;
@@ -59,7 +59,7 @@ struct Target {
 }
 
 async fn list(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path(name): Path<String>,
     Query(target): Query<Target>,
@@ -74,7 +74,7 @@ async fn list(
 }
 
 async fn read_text(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path(name): Path<String>,
     Query(target): Query<Target>,
@@ -84,7 +84,7 @@ async fn read_text(
 }
 
 async fn write_text(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path(name): Path<String>,
     Query(target): Query<Target>,
@@ -97,7 +97,7 @@ async fn write_text(
 }
 
 async fn create_folder(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path(name): Path<String>,
     Json(target): Json<Target>,
@@ -107,7 +107,7 @@ async fn create_folder(
 }
 
 async fn remove(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path(name): Path<String>,
     Query(target): Query<Target>,
@@ -125,7 +125,7 @@ struct Rename {
 }
 
 async fn rename(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path(name): Path<String>,
     Json(body): Json<Rename>,
@@ -152,7 +152,7 @@ struct Move {
 }
 
 async fn transfer(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path(name): Path<String>,
     Json(body): Json<Move>,
@@ -183,7 +183,7 @@ struct Upload {
 }
 
 async fn upload(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path(name): Path<String>,
     Query(upload): Query<Upload>,
@@ -219,7 +219,7 @@ pub async fn receive(staging: &FsPath, local: &FsPath, body: Body) -> Result<(),
 }
 
 async fn download(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path(name): Path<String>,
     Query(target): Query<Target>,

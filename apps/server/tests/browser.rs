@@ -619,3 +619,67 @@ async fn administrator_deletes_a_server_after_typing_its_name() {
     assert!(!home.join("servers/creative").exists());
     chrome.close().await.unwrap();
 }
+
+async fn hidden(page: &Page, selector: &str) -> bool {
+    let script = format!(
+        "(() => {{ const node = document.querySelector('{selector}'); return !node || node.offsetParent === null; }})()"
+    );
+    page.evaluate(script.as_str())
+        .await
+        .unwrap()
+        .into_value::<bool>()
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn administrator_adds_a_viewer_who_only_sees_what_the_role_allows() {
+    let home = home("browser-users");
+    add_server(&home, "survival");
+    let panel = Panel::start(&home);
+    create_admin(&panel).await;
+    let mut chrome = browser(&home).await;
+    let page = chrome.new_page(panel.url.as_str()).await.unwrap();
+    fill(&page, "#login-username", "admin").await;
+    fill(&page, "#login-password", PASSWORD).await;
+    click(&page, "#login-submit").await;
+    click(&page, "#nav-users").await;
+    wait_for_text(&page, "#user-list", "admin").await;
+    fill(&page, "#new-username", "vera").await;
+    fill(&page, "#new-password", PASSWORD).await;
+    page.evaluate("document.getElementById('new-role').value = 'viewer'")
+        .await
+        .unwrap();
+    click(&page, "#user-add").await;
+    wait_for_text(&page, "#users-message", "Added vera").await;
+    wait_for_text(&page, "#user-vera", "vera").await;
+    page.evaluate(
+        "const select = document.getElementById('role-admin'); select.value = 'viewer'; select.dispatchEvent(new Event('change'))",
+    )
+    .await
+    .unwrap();
+    wait_for_text(&page, "#users-message", "Keep at least one admin").await;
+    click(&page, "#reset-vera").await;
+    fill(&page, "#ask-input", "vera-reset-pass").await;
+    click(&page, "#ask-submit").await;
+    wait_for_text(&page, "#users-message", "Saved vera").await;
+    click(&page, "#logout").await;
+    fill(&page, "#login-username", "vera").await;
+    fill(&page, "#login-password", "vera-reset-pass").await;
+    click(&page, "#login-submit").await;
+    wait_for_text(&page, "#server-list", "survival").await;
+    assert!(page.find_element("#nav-users").await.is_err());
+    assert!(hidden(&page, "#new-server").await);
+    assert!(hidden(&page, "#power-survival").await);
+    click(&page, "#server-survival").await;
+    wait_for_text(&page, "#server-name", "survival").await;
+    assert!(page.find_element("#nav-console").await.is_ok());
+    assert!(page.find_element("#nav-files").await.is_err());
+    assert!(page.find_element("#nav-settings").await.is_err());
+    assert!(hidden(&page, "#server-actions").await);
+    click(&page, "#user-name").await;
+    fill(&page, "#current-password", "vera-reset-pass").await;
+    fill(&page, "#new-own-password", "vera-own-pass").await;
+    click(&page, "#password-submit").await;
+    wait_for_text(&page, "#password-message", "Password changed").await;
+    chrome.close().await.unwrap();
+}

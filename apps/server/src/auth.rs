@@ -9,6 +9,7 @@ use argon2::password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash}
 use blocky_core::db::{now, open};
 use blocky_core::servers::Error;
 use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const COOKIE: &str = "blocky_session";
@@ -53,17 +54,124 @@ pub fn has_users(home: &Path) -> Result<bool, Error> {
     Ok(open(home)?.query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |row| row.get(0))?)
 }
 
-pub fn create_user(home: &Path, username: &str, password: &str) -> Result<i64, Error> {
-    let hash = Argon2::default()
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Viewer,
+    Operator,
+    Admin,
+}
+
+impl Role {
+    fn as_str(self) -> &'static str {
+        match self {
+            Role::Viewer => "viewer",
+            Role::Operator => "operator",
+            Role::Admin => "admin",
+        }
+    }
+
+    fn parse(text: &str) -> Role {
+        match text {
+            "admin" => Role::Admin,
+            "operator" => Role::Operator,
+            _ => Role::Viewer,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Account {
+    pub id: i64,
+    pub name: String,
+    pub role: Role,
+}
+
+fn account(row: &rusqlite::Row) -> rusqlite::Result<Account> {
+    Ok(Account {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        role: Role::parse(&row.get::<_, String>(2)?),
+    })
+}
+
+fn hashed(password: &str) -> Result<String, Error> {
+    Ok(Argon2::default()
         .hash_password(password.as_bytes())
         .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?
-        .to_string();
+        .to_string())
+}
+
+pub fn create_user(home: &Path, username: &str, password: &str, role: Role) -> Result<i64, Error> {
+    let hash = hashed(password)?;
     let db = open(home)?;
     db.execute(
-        "INSERT INTO users (username, password_hash, created_at) VALUES (?1, ?2, ?3)",
-        params![username, hash, now()],
+        "INSERT INTO users (username, password_hash, created_at, role) VALUES (?1, ?2, ?3, ?4)",
+        params![username, hash, now(), role.as_str()],
     )?;
     Ok(db.last_insert_rowid())
+}
+
+pub fn users(home: &Path) -> Result<Vec<Account>, Error> {
+    let db = open(home)?;
+    let mut query = db.prepare("SELECT id, username, role FROM users ORDER BY username")?;
+    let accounts = query.query_map([], account)?.collect::<Result<_, _>>()?;
+    Ok(accounts)
+}
+
+pub fn user(home: &Path, id: i64) -> Result<Option<Account>, Error> {
+    Ok(open(home)?
+        .query_row(
+            "SELECT id, username, role FROM users WHERE id = ?1",
+            [id],
+            account,
+        )
+        .optional()?)
+}
+
+pub fn taken(home: &Path, username: &str) -> Result<bool, Error> {
+    Ok(open(home)?.query_row(
+        "SELECT EXISTS(SELECT 1 FROM users WHERE username = ?1)",
+        [username],
+        |row| row.get(0),
+    )?)
+}
+
+pub fn admins(home: &Path) -> Result<i64, Error> {
+    Ok(open(home)?.query_row(
+        "SELECT COUNT(*) FROM users WHERE role = 'admin'",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+pub fn set_role(home: &Path, id: i64, role: Role) -> Result<(), Error> {
+    open(home)?.execute(
+        "UPDATE users SET role = ?1 WHERE id = ?2",
+        params![role.as_str(), id],
+    )?;
+    Ok(())
+}
+
+pub fn set_password(home: &Path, id: i64, password: &str, keep: Option<&str>) -> Result<(), Error> {
+    let hash = hashed(password)?;
+    let db = open(home)?;
+    db.execute(
+        "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+        params![hash, id],
+    )?;
+    db.execute(
+        "DELETE FROM sessions WHERE user_id = ?1 AND token_hash IS NOT ?2",
+        params![id, keep.map(token_hash)],
+    )?;
+    Ok(())
+}
+
+pub fn remove_user(home: &Path, id: i64) -> Result<(), Error> {
+    let db = open(home)?;
+    db.execute("DELETE FROM sessions WHERE user_id = ?1", [id])?;
+    db.execute("DELETE FROM users WHERE id = ?1", [id])?;
+    Ok(())
 }
 
 pub fn verify(home: &Path, username: &str, password: &str) -> Result<Option<i64>, Error> {
@@ -92,13 +200,13 @@ pub fn start_session(home: &Path, user: i64) -> Result<String, Error> {
     Ok(token)
 }
 
-pub fn session_user(home: &Path, token: &str) -> Result<Option<String>, Error> {
+pub fn session_user(home: &Path, token: &str) -> Result<Option<Account>, Error> {
     Ok(open(home)?
         .query_row(
-            "SELECT users.username FROM sessions JOIN users ON users.id = sessions.user_id
+            "SELECT users.id, users.username, users.role FROM sessions JOIN users ON users.id = sessions.user_id
              WHERE sessions.token_hash = ?1 AND sessions.expires_at > ?2",
             params![token_hash(token), now()],
-            |row| row.get(0),
+            account,
         )
         .optional()?)
 }

@@ -10,7 +10,7 @@ use blocky_core::{logs, properties};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::servers::User;
+use crate::servers::{Operator, User};
 use crate::{Failure, Shared, fail};
 
 pub fn routes() -> Router<Shared> {
@@ -48,7 +48,7 @@ fn invalid(error: Error) -> Failure {
 }
 
 async fn read(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path(name): Path<String>,
 ) -> Result<Json<Value>, Failure> {
@@ -63,7 +63,7 @@ struct Changes {
 }
 
 async fn write(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path(name): Path<String>,
     Json(body): Json<Changes>,

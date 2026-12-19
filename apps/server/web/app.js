@@ -153,6 +153,77 @@ function link(id, href, label, glyph, active, extra = []) {
   return element("a", { id, href, className: active ? "active" : "" }, [icon(glyph), element("span", { textContent: label }), ...extra]);
 }
 
+let role = "viewer";
+const VIEWER_HIDDEN = ["files", "settings"];
+const ROLES = { viewer: "Viewer", operator: "Operator", admin: "Admin" };
+
+async function showUsers() {
+  content("users-view");
+  renderNav(null, "users");
+  const message = document.getElementById("users-message");
+  const say = (text, failed = false) => {
+    message.className = failed ? "message failed" : "message";
+    message.textContent = text;
+  };
+  const attempt = async (work) => {
+    try {
+      say((await work()).message);
+      await fill();
+    } catch (error) {
+      say(error.message, true);
+    }
+  };
+  const list = document.getElementById("user-list");
+  const fill = async () => {
+    const users = await api("/users");
+    list.replaceChildren(...users.map((user) => {
+      const select = element("select", { id: `role-${user.name}`, ariaLabel: `Role of ${user.name}` },
+        Object.entries(ROLES).map(([value, label]) => element("option", { value, textContent: label, selected: value === user.role })));
+      select.addEventListener("change", () => attempt(() => api(`/users/${user.id}`, { role: select.value }, "PUT")));
+      const reset = element("button", { type: "button", className: "small", id: `reset-${user.name}`, textContent: "Reset password" });
+      reset.addEventListener("click", async () => {
+        const password = await ask(`New password for ${user.name}`, "", "Set password");
+        if (password) attempt(() => api(`/users/${user.id}`, { password }, "PUT"));
+      });
+      const remove = element("button", { type: "button", className: "small", id: `remove-${user.name}`, textContent: "Delete" });
+      remove.addEventListener("click", async () => {
+        if (await ask(`Delete ${user.name}? They are signed out at once.`, null, "Delete")) attempt(() => api(`/users/${user.id}`, {}, "DELETE"));
+      });
+      return element("div", { className: "entry", id: `user-${user.name}` }, [
+        icon("users"),
+        element("span", { className: "name", textContent: user.name }),
+        select, reset, remove,
+      ]);
+    }));
+  };
+  document.getElementById("user-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    attempt(async () => {
+      const result = await api("/users", { username: value("new-username"), password: value("new-password"), role: value("new-role") });
+      document.getElementById("user-form").reset();
+      return result;
+    });
+  });
+  await fill();
+}
+
+function showAccount() {
+  content("account-view");
+  renderNav(null, "account");
+  document.getElementById("password-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const message = document.getElementById("password-message");
+    try {
+      message.className = "message";
+      message.textContent = (await api("/account/password", { current: value("current-password"), password: value("new-own-password") }, "PUT")).message;
+      document.getElementById("password-form").reset();
+    } catch (error) {
+      message.className = "message failed";
+      message.textContent = error.message;
+    }
+  });
+}
+
 function renderNav(server, view, count) {
   const nav = document.getElementById("nav");
   if (!server) {
@@ -160,6 +231,7 @@ function renderNav(server, view, count) {
     nav.replaceChildren(
       link("nav-home", "#/servers", "Home", "house", view === "home", badge),
       link("nav-activity", "#/activity", "Activity", "activity", view === "activity"),
+      ...(role === "admin" ? [link("nav-users", "#/users", "Users", "users", view === "users")] : []),
     );
     return;
   }
@@ -171,7 +243,7 @@ function renderNav(server, view, count) {
       element("strong", {}, [dot, server.name]),
       element("span", { className: "muted", id: "sidebar-kind", textContent: `${kind(server)} · ${LABELS[server.status] || server.status}` }),
     ]),
-    ...PAGES.filter(([page]) => page !== "plugins" || hasPlugins(server)).map(([page, label, glyph]) =>
+    ...PAGES.filter(([page]) => (page !== "plugins" || hasPlugins(server)) && (role !== "viewer" || !VIEWER_HIDDEN.includes(page))).map(([page, label, glyph]) =>
       link(`nav-${page}`, page === "overview" ? `#/servers/${server.name}` : `#/servers/${server.name}/${page}`, label, glyph,
         page === view || (page === "files" && view === "edit"))),
   );
@@ -939,6 +1011,8 @@ async function route() {
   try {
     if (page === "create") showCreate();
     else if (page === "activity") await showActivity();
+    else if (page === "users") await showUsers();
+    else if (page === "account") showAccount();
     else if (page === "servers" && name) await showServer(decodeURIComponent(name), view, path);
     else await showServers();
   } catch (error) {
@@ -1001,7 +1075,9 @@ function setUpSearch() {
   });
 }
 
-function showApp(user) {
+function showApp(user, given) {
+  role = given ?? "viewer";
+  document.documentElement.dataset.role = role;
   show("app-view");
   document.getElementById("user-name").textContent = user;
   const theme = document.getElementById("theme");
@@ -1032,6 +1108,7 @@ function showApp(user) {
   bellTimer = setInterval(updateBell, 5000);
   document.getElementById("logout").addEventListener("click", async () => {
     await api("/logout", {});
+    history.replaceState(null, "", "#/servers");
     await boot();
   });
   route();
@@ -1045,7 +1122,7 @@ async function boot() {
   const status = await api("/status");
   if (status.setup) showSetup();
   else if (!status.user) showLogin();
-  else showApp(status.user);
+  else showApp(status.user, status.role);
 }
 
 boot();

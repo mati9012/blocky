@@ -41,7 +41,10 @@ fn web_runs_the_panel_with_a_setup_code() {
             .eval(&code),
         "{code}"
     );
-    assert!(get(&address, "/api/v1/status").ends_with(r#"{"setup":true,"user":null}"#));
+    let status = get(&address, "/api/v1/status");
+    for field in [r#""setup":true"#, r#""user":null"#, r#""role":null"#] {
+        assert!(status.contains(field), "{status}");
+    }
     assert!(get(&address, "/").contains("<title>Blocky</title>"));
     child.kill().unwrap();
     child.wait().unwrap();

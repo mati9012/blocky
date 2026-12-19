@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::auth::{hex, random_bytes};
 use crate::files::{UPLOAD_LIMIT, receive};
-use crate::servers::User;
+use crate::servers::{Operator, User};
 use crate::{Failure, Shared, fail};
 
 pub fn routes() -> Router<Shared> {
@@ -59,7 +59,7 @@ async fn list(
 }
 
 async fn switch(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path((name, plugin, action)): Path<(String, String, String)>,
 ) -> Result<Json<Value>, Failure> {
@@ -73,7 +73,7 @@ async fn switch(
 }
 
 async fn remove(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path((name, plugin)): Path<(String, String)>,
 ) -> Result<Json<Value>, Failure> {
@@ -89,7 +89,7 @@ struct Upload {
 }
 
 async fn upload(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path(name): Path<String>,
     Query(upload): Query<Upload>,

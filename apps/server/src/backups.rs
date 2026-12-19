@@ -6,7 +6,7 @@ use blocky_core::backups::{self, Backup};
 use blocky_core::servers::Error;
 use serde_json::{Value, json};
 
-use crate::servers::User;
+use crate::servers::{Operator, User};
 use crate::{Failure, Shared, fail};
 
 pub fn routes() -> Router<Shared> {
@@ -54,7 +54,7 @@ async fn list(
 }
 
 async fn create(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path(name): Path<String>,
 ) -> Result<Json<Value>, Failure> {
@@ -64,7 +64,7 @@ async fn create(
 }
 
 async fn restore(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path((name, backup)): Path<(String, String)>,
 ) -> Result<Json<Value>, Failure> {
@@ -74,7 +74,7 @@ async fn restore(
 }
 
 async fn remove(
-    _: User,
+    _: Operator,
     State(app): State<Shared>,
     Path((name, backup)): Path<(String, String)>,
 ) -> Result<Json<Value>, Failure> {

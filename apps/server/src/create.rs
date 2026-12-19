@@ -10,7 +10,7 @@ use blocky_core::servers::{self, Error, GameSettings, NewServer};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::servers::User;
+use crate::servers::{Admin, User};
 use crate::{Failure, Shared, fail};
 
 pub fn routes() -> Router<Shared> {
@@ -76,7 +76,7 @@ pub fn pending(app: &Shared) -> HashMap<String, Option<String>> {
 }
 
 pub async fn create(
-    _: User,
+    _: Admin,
     State(app): State<Shared>,
     Json(form): Json<Form>,
 ) -> Result<Response, Failure> {
