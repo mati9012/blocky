@@ -122,10 +122,11 @@ async fn backs_up_a_running_server_on_schedule_and_keeps_the_newest() {
     let mut listing = Value::Null;
     for _ in 0..150 {
         listing = call(admin.get(&backups)).await.1;
-        if listing[0]["name"]
+        let pruned = listing.as_array().is_some_and(|list| list.len() == 3);
+        let fresh = listing[0]["name"]
             .as_str()
-            .is_some_and(|name| !name.starts_with("2020"))
-        {
+            .is_some_and(|name| !name.starts_with("2020"));
+        if pruned && fresh {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
