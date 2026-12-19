@@ -157,13 +157,14 @@ fn creates_and_starts_servers_of_every_loader() {
     } else {
         "unix_args.txt"
     };
+    let file = Path::new("libraries/net/minecraftforge/forge")
+        .join("1.21.4-54.1.0")
+        .join(args);
     let running = Running::start(&home, "forge");
+    let expected = format!("args: -Xmx2048M @{} nogui", file.display());
     assert!(
-        running
-            .started
-            .iter()
-            .any(|line| line == &format!("args: -Xmx2048M @{FORGE_LIBRARY}/{args} nogui")),
-        "{:?}",
+        running.started.contains(&expected),
+        "{expected} missing in {:?}",
         running.started
     );
     running.stop();
