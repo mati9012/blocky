@@ -61,10 +61,11 @@ async fn sign_in_asks_for_the_authenticator_code_once_turned_on() {
             json!({"error": "Enter the 6-digit code from your authenticator app", "two_factor": true})
         )
     );
-    let (status, refused) = send(login("999999x")).await;
-    assert_eq!((status, refused), (401, json!({"error": "Wrong code"})));
-    let (status, signed) = send(login(&blocky_server::totp::code(&secret, now()).unwrap())).await;
+    let fresh = blocky_server::totp::code(&secret, now()).unwrap();
+    let (status, signed) = send(login(&fresh)).await;
     assert_eq!((status, signed), (200, json!({"user": "admin"})));
+    let (status, replayed) = send(login(&fresh)).await;
+    assert_eq!((status, replayed), (401, json!({"error": "Wrong code"})));
 
     let (status, kept) = send(
         admin

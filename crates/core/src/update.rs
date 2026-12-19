@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use crate::servers::{Error, Sources, USER_AGENT};
 
@@ -20,6 +21,7 @@ pub struct Release {
 struct Asset {
     name: String,
     browser_download_url: String,
+    digest: Option<String>,
 }
 
 impl Release {
@@ -65,6 +67,13 @@ pub async fn install(release: &Release, program: &str, target: &Path) -> Result<
     let Some(asset) = release.assets.iter().find(|asset| asset.name == name) else {
         return Err(Error::NoReleaseAsset(release.tag.clone(), name));
     };
+    let Some(expected) = asset
+        .digest
+        .as_deref()
+        .and_then(|digest| digest.strip_prefix("sha256:"))
+    else {
+        return Err(Error::UnverifiedRelease(release.tag.clone(), name));
+    };
     let bytes = client()?
         .get(&asset.browser_download_url)
         .send()
@@ -72,6 +81,13 @@ pub async fn install(release: &Release, program: &str, target: &Path) -> Result<
         .error_for_status()?
         .bytes()
         .await?;
+    let actual: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if !actual.eq_ignore_ascii_case(expected) {
+        return Err(Error::ChecksumMismatch(name, release.tag.clone()));
+    }
     let fresh = target.with_extension("new");
     std::fs::write(&fresh, &bytes)?;
     #[cfg(unix)]

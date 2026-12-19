@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use argon2::Argon2;
@@ -194,6 +194,9 @@ pub fn remove_user(home: &Path, id: i64) -> Result<(), Error> {
     Ok(())
 }
 
+static NOBODY: LazyLock<String> =
+    LazyLock::new(|| hashed("no user has this password").expect("argon2 hashes a fixed password"));
+
 pub fn verify(home: &Path, username: &str, password: &str) -> Result<Option<i64>, Error> {
     let found: Option<(i64, String)> = open(home)?
         .query_row(
@@ -202,13 +205,14 @@ pub fn verify(home: &Path, username: &str, password: &str) -> Result<Option<i64>
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    Ok(found.and_then(|(id, hash)| {
-        let parsed = PasswordHash::new(&hash).ok()?;
+    let (id, hash) = found.map_or((None, NOBODY.clone()), |(id, hash)| (Some(id), hash));
+    let parsed = PasswordHash::new(&hash).ok();
+    let matches = parsed.is_some_and(|parsed| {
         Argon2::default()
             .verify_password(password.as_bytes(), &parsed)
-            .ok()
-            .map(|()| id)
-    }))
+            .is_ok()
+    });
+    Ok(id.filter(|_| matches))
 }
 
 pub fn start_session(home: &Path, user: i64) -> Result<String, Error> {
@@ -247,8 +251,11 @@ pub struct Limiter {
 impl Limiter {
     pub fn allow(&self, ip: IpAddr) -> bool {
         let mut attempts = self.attempts.lock().expect("limiter lock");
+        attempts.retain(|_, recent| {
+            recent.retain(|at| at.elapsed() < WINDOW);
+            !recent.is_empty()
+        });
         let recent = attempts.entry(ip).or_default();
-        recent.retain(|at| at.elapsed() < WINDOW);
         if recent.len() >= ATTEMPTS {
             return false;
         }

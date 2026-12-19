@@ -6,9 +6,22 @@ use blocky_server::Tls;
 
 const UNIT: &str = "/etc/systemd/system/blocky.service";
 
-pub fn install(home: &Path, port: u16, java: &Path, tls: Option<Tls>) -> Result<(), Error> {
+pub fn install(
+    home: &Path,
+    host: &str,
+    port: u16,
+    java: &Path,
+    tls: Option<Tls>,
+    behind_proxy: bool,
+) -> Result<(), Error> {
     linux()?;
     let user = std::env::var("USER").map_err(|_| Error::other("cannot tell the current user"))?;
+    if user == "root" {
+        return Err(Error::other(
+            "refusing to run the panel and Minecraft servers as root; run this as a normal user, Blocky asks for sudo itself",
+        ));
+    }
+    let proxy = if behind_proxy { " --behind-proxy" } else { "" };
     let blocky = std::env::current_exe()?;
     let home = std::path::absolute(home)?;
     let https = match tls {
@@ -21,7 +34,7 @@ pub fn install(home: &Path, port: u16, java: &Path, tls: Option<Tls>) -> Result<
     };
     let unit = format!(
         "[Unit]\nDescription=Blocky web panel\nWants=network-online.target\nAfter=network-online.target\n\n\
-         [Service]\nUser={user}\nExecStart=\"{}\" --home \"{}\" web --port {port} --java \"{}\"{https}\nRestart=on-failure\n\n\
+         [Service]\nUser={user}\nExecStart=\"{}\" --home \"{}\" web --host {host} --port {port} --java \"{}\"{https}{proxy}\nRestart=on-failure\nNoNewPrivileges=true\nPrivateTmp=true\n\n\
          [Install]\nWantedBy=multi-user.target\n",
         blocky.display(),
         home.display(),

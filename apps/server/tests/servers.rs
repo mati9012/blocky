@@ -160,4 +160,28 @@ async fn console_streams_logs_and_sends_commands() {
         .headers_mut()
         .insert("origin", "http://evil.example".parse().unwrap());
     assert!(tokio_tungstenite::connect_async(request).await.is_err());
+    reqwest::Client::new()
+        .post(panel.api("/logout"))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    socket
+        .send(Message::Text(
+            json!({"command": "say bye"}).to_string().into(),
+        ))
+        .await
+        .unwrap();
+    let closed = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            match socket.next().await {
+                Some(Ok(Message::Text(text))) if text.contains("say bye") => return false,
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return true,
+                Some(Ok(_)) => {}
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(closed, "a signed-out console still took commands");
 }

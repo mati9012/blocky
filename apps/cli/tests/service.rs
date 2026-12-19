@@ -39,6 +39,9 @@ fn installs_checks_and_removes_the_panel_service() {
     run(&[
         "service",
         "install",
+        "--host",
+        "127.0.0.1",
+        "--behind-proxy",
         "--port",
         "8123",
         "--java",
@@ -58,10 +61,11 @@ fn installs_checks_and_removes_the_panel_service() {
         "sudo tee /etc/systemd/system/blocky.service\n",
         "User=steve\n",
         &format!(
-            "ExecStart=\"{}\" --home \"{}\" web --port 8123 --java \"/opt/java/bin/java\" --cert \"/etc/blocky/cert.pem\" --key \"/etc/blocky/key.pem\"\n",
+            "ExecStart=\"{}\" --home \"{}\" web --host 127.0.0.1 --port 8123 --java \"/opt/java/bin/java\" --cert \"/etc/blocky/cert.pem\" --key \"/etc/blocky/key.pem\" --behind-proxy\n",
             assert_cmd::cargo::cargo_bin("blocky").display(),
             home.display()
         ),
+        "NoNewPrivileges=true\n",
         "WantedBy=multi-user.target\n",
         "sudo systemctl daemon-reload\nsudo systemctl enable --now blocky.service\n",
     ] {
@@ -100,4 +104,18 @@ fn refuses_the_panel_service_outside_linux() {
                 "error: the system service needs Linux with systemd",
             ));
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn refuses_to_install_the_service_as_root() {
+    let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("service-root");
+    blocky(&home)
+        .env("USER", "root")
+        .args(["service", "install"])
+        .assert()
+        .failure()
+        .stderr(contains(
+            "refusing to run the panel and Minecraft servers as root",
+        ));
 }

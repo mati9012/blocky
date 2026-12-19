@@ -13,14 +13,17 @@ pub mod totp;
 mod users;
 
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::{ConnectInfo, Request, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, HOST, ORIGIN, SET_COOKIE};
-use axum::http::{HeaderMap, Method, StatusCode};
+use axum::http::header::{
+    CACHE_CONTROL, CONTENT_TYPE, COOKIE, HOST, ORIGIN, REFERRER_POLICY, SET_COOKIE,
+    X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
+};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -44,7 +47,9 @@ struct App {
     setup_code: Mutex<Option<String>>,
     limiter: auth::Limiter,
     secure: bool,
+    behind_proxy: bool,
     pending_totp: Mutex<HashMap<i64, String>>,
+    used_totp: Mutex<HashMap<i64, u64>>,
 }
 
 pub struct Tls {
@@ -79,6 +84,7 @@ pub async fn serve(
     host: &str,
     port: u16,
     tls: Option<Tls>,
+    behind_proxy: bool,
 ) -> Result<(), Error> {
     let code = (!auth::has_users(&home)?).then(auth::setup_code);
     let rustls = match &tls {
@@ -117,7 +123,9 @@ pub async fn serve(
         setup_code: Mutex::new(code),
         limiter: auth::Limiter::default(),
         secure: rustls.is_some(),
+        behind_proxy,
         pending_totp: Mutex::new(HashMap::new()),
+        used_totp: Mutex::new(HashMap::new()),
     });
     let polling = tokio::spawn(poll(app.clone()));
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
@@ -219,7 +227,7 @@ fn router(app: Shared) -> Router {
         .merge(activity::routes())
         .merge(search::routes())
         .merge(users::routes())
-        .layer(middleware::from_fn(same_origin))
+        .layer(middleware::from_fn_with_state(app.clone(), same_origin))
         .with_state(app)
 }
 
@@ -249,18 +257,55 @@ async fn image(axum::extract::Path(name): axum::extract::Path<String>) -> Respon
     ([(CONTENT_TYPE, "image/jpeg")], bytes).into_response()
 }
 
-async fn same_origin(request: Request, next: Next) -> Response {
-    let headers = request.headers();
-    let host = headers.get(HOST).and_then(|value| value.to_str().ok());
-    let cross_site = request.method() != Method::GET
-        && headers
-            .get(ORIGIN)
-            .and_then(|value| value.to_str().ok())
-            .is_some_and(|origin| origin.split_once("://").map(|(_, rest)| rest) != host);
-    if cross_site {
-        return fail(StatusCode::FORBIDDEN, "Cross-site request refused").into_response();
+fn forwarded<'a>(
+    app: &App,
+    peer: SocketAddr,
+    headers: &'a HeaderMap,
+    name: &str,
+) -> Option<&'a str> {
+    if !app.behind_proxy || !peer.ip().is_loopback() {
+        return None;
     }
-    next.run(request).await
+    headers.get(name)?.to_str().ok()
+}
+
+fn client_ip(app: &App, peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
+    forwarded(app, peer, headers, "x-forwarded-for")
+        .and_then(|list| list.rsplit(',').next())
+        .and_then(|ip| ip.trim().parse().ok())
+        .unwrap_or(peer.ip())
+}
+
+fn https(app: &App, peer: SocketAddr, headers: &HeaderMap) -> bool {
+    app.secure || forwarded(app, peer, headers, "x-forwarded-proto") == Some("https")
+}
+
+fn same_site(app: &App, peer: SocketAddr, headers: &HeaderMap) -> bool {
+    let host = forwarded(app, peer, headers, "x-forwarded-host")
+        .or_else(|| headers.get(HOST).and_then(|value| value.to_str().ok()));
+    headers
+        .get(ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .is_none_or(|origin| origin.split_once("://").map(|(_, rest)| rest) == host)
+}
+
+async fn same_origin(
+    State(app): State<Shared>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let mut response =
+        if request.method() != Method::GET && !same_site(&app, peer, request.headers()) {
+            fail(StatusCode::FORBIDDEN, "Cross-site request refused").into_response()
+        } else {
+            next.run(request).await
+        };
+    let headers = response.headers_mut();
+    headers.insert(X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(REFERRER_POLICY, HeaderValue::from_static("same-origin"));
+    response
 }
 
 fn check_username(username: &str) -> Result<(), Failure> {
@@ -301,16 +346,16 @@ fn current_user(app: &App, headers: &HeaderMap) -> Result<Option<auth::Account>,
     }
 }
 
-fn cookie(app: &App, value: &str, max_age: i64) -> String {
-    let secure = if app.secure { "; Secure" } else { "" };
+fn cookie(secure: bool, value: &str, max_age: i64) -> String {
+    let secure = if secure { "; Secure" } else { "" };
     format!(
         "{}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age}{secure}",
         auth::COOKIE
     )
 }
 
-fn signed_in(app: &App, token: &str, username: &str) -> Response {
-    let cookie = cookie(app, token, auth::SESSION_DAYS * 86400);
+fn signed_in(secure: bool, token: &str, username: &str) -> Response {
+    let cookie = cookie(secure, token, auth::SESSION_DAYS * 86400);
     ([(SET_COOKIE, cookie)], Json(json!({ "user": username }))).into_response()
 }
 
@@ -336,9 +381,10 @@ struct Setup {
 async fn setup(
     State(app): State<Shared>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(form): Json<Setup>,
 ) -> Result<Response, Failure> {
-    if !app.limiter.allow(peer.ip()) {
+    if !app.limiter.allow(client_ip(&app, peer, &headers)) {
         return Err(fail(
             StatusCode::TOO_MANY_REQUESTS,
             "Too many attempts, try again in a minute",
@@ -363,7 +409,7 @@ async fn setup(
         user
     };
     let token = auth::start_session(&app.home, user)?;
-    Ok(signed_in(&app, &token, username))
+    Ok(signed_in(https(&app, peer, &headers), &token, username))
 }
 
 #[derive(Deserialize)]
@@ -377,9 +423,10 @@ struct Login {
 async fn login(
     State(app): State<Shared>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(form): Json<Login>,
 ) -> Result<Response, Failure> {
-    if !app.limiter.allow(peer.ip()) {
+    if !app.limiter.allow(client_ip(&app, peer, &headers)) {
         return Err(fail(
             StatusCode::TOO_MANY_REQUESTS,
             "Too many attempts, try again in a minute",
@@ -399,18 +446,26 @@ async fn login(
             let asked = json!({ "error": "Enter the 6-digit code from your authenticator app", "two_factor": true });
             return Ok((StatusCode::UNAUTHORIZED, Json(asked)).into_response());
         }
-        if !totp::accepts(&secret, &form.code) {
+        let mut used = app.used_totp.lock().expect("totp lock");
+        let fresh = totp::matched_step(&secret, &form.code)
+            .filter(|step| used.get(&user).is_none_or(|last| step > last));
+        let Some(step) = fresh else {
             return Err(fail(StatusCode::UNAUTHORIZED, "Wrong code"));
-        }
+        };
+        used.insert(user, step);
     }
     let token = auth::start_session(&app.home, user)?;
-    Ok(signed_in(&app, &token, username))
+    Ok(signed_in(https(&app, peer, &headers), &token, username))
 }
 
-async fn logout(State(app): State<Shared>, headers: HeaderMap) -> Result<Response, Failure> {
+async fn logout(
+    State(app): State<Shared>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Result<Response, Failure> {
     if let Some(token) = session_token(&headers) {
         auth::end_session(&app.home, &token)?;
     }
-    let cookie = cookie(&app, "", 0);
+    let cookie = cookie(https(&app, peer, &headers), "", 0);
     Ok(([(SET_COOKIE, cookie)], Json(json!({ "user": null }))).into_response())
 }

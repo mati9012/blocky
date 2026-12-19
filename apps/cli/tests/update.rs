@@ -5,13 +5,20 @@ use blocky_core::update::{CURRENT, asset_name};
 
 mod api;
 
+const NEW_BLOCKY_SHA256: &str =
+    "sha256:811a7700e233f9b3c77a0096cd7ed8cea82caba553a40de9790c66f2a2432043";
+
 fn release(tag: &str) -> String {
+    release_with(tag, NEW_BLOCKY_SHA256)
+}
+
+fn release_with(tag: &str, digest: &str) -> String {
     api::fake_api(|base| {
         vec![
             (
                 "/repos/mati9012/blocky/releases/latest".into(),
                 format!(
-                    r#"{{"tag_name":"{tag}","html_url":"https://github.com/mati9012/blocky/releases/tag/{tag}","assets":[{{"name":"{}","browser_download_url":"{base}/download/blocky"}},{{"name":"blocky-plan9-mips","browser_download_url":"{base}/download/other"}}]}}"#,
+                    r#"{{"tag_name":"{tag}","html_url":"https://github.com/mati9012/blocky/releases/tag/{tag}","assets":[{{"name":"{}","browser_download_url":"{base}/download/blocky","digest":"{digest}"}},{{"name":"blocky-plan9-mips","browser_download_url":"{base}/download/other","digest":null}}]}}"#,
                     asset_name("blocky")
                 )
                 .into_bytes(),
@@ -94,4 +101,22 @@ fn refuses_a_release_without_a_download_for_this_computer() {
             asset_name("blocky")
         ));
     assert!(std::fs::read(&blocky).unwrap().len() > 1000);
+}
+
+#[test]
+fn refuses_a_download_that_does_not_match_its_checksum() {
+    let blocky = copy_of_blocky("update-tampered");
+    let before = std::fs::read(&blocky).unwrap();
+    update(
+        &blocky,
+        &release_with("v99.0.0", &format!("sha256:{}", "0".repeat(64))),
+        &[],
+    )
+    .assert()
+    .failure()
+    .stderr(predicates::str::contains(format!(
+        "the download of {} does not match the SHA-256 checksum of release v99.0.0",
+        asset_name("blocky")
+    )));
+    assert_eq!(std::fs::read(&blocky).unwrap(), before);
 }

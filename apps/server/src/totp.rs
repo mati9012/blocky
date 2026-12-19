@@ -27,13 +27,15 @@ pub fn code(secret: &str, unix_seconds: u64) -> Option<String> {
 }
 
 pub fn accepts(secret: &str, typed: &str) -> bool {
-    let Some(key) = unbase32(secret) else {
-        return false;
-    };
+    matched_step(secret, typed).is_some()
+}
+
+pub fn matched_step(secret: &str, typed: &str) -> Option<u64> {
+    let key = unbase32(secret)?;
     let step = blocky_core::db::now() as u64 / STEP;
     [step - 1, step, step + 1]
         .into_iter()
-        .any(|at| crate::auth::same_code(typed, &code_at(&key, at)))
+        .find(|at| crate::auth::same_code(typed, &code_at(&key, *at)))
 }
 
 fn code_at(key: &[u8], counter: u64) -> String {

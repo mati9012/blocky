@@ -31,6 +31,11 @@ struct Args {
         help = "Base URL that replaces every download API, for tests"
     )]
     api: Option<String>,
+    #[arg(
+        long,
+        help = "Trust X-Forwarded-For, -Proto and -Host from a reverse proxy on this computer"
+    )]
+    behind_proxy: bool,
 }
 
 #[tokio::main]
@@ -49,7 +54,17 @@ async fn main() -> std::process::ExitCode {
         .cert
         .zip(args.key)
         .map(|(cert, key)| blocky_server::Tls { cert, key });
-    match blocky_server::serve(home, java, sources, &args.host, args.port, tls).await {
+    match blocky_server::serve(
+        home,
+        java,
+        sources,
+        &args.host,
+        args.port,
+        tls,
+        args.behind_proxy,
+    )
+    .await
+    {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error}");

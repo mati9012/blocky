@@ -1194,14 +1194,11 @@ function showConsole(name) {
   });
 }
 
-async function showServer(name, view = "overview", path = "") {
-  const server = await api(`/servers/${name}`);
-  renderNav(server, view);
-  content(view === "overview" ? "overview-view" : "server-view");
-  renderActions(name, server.status);
+function connect(name) {
   const scheme = location.protocol === "https:" ? "wss" : "ws";
-  socket = new WebSocket(`${scheme}://${location.host}/ws/servers/${name}`);
-  socket.addEventListener("message", (event) => {
+  const opened = new WebSocket(`${scheme}://${location.host}/ws/servers/${name}`);
+  opened.addEventListener("open", () => document.getElementById("console-log")?.replaceChildren());
+  opened.addEventListener("message", (event) => {
     const data = JSON.parse(event.data);
     if (data.log !== undefined) logLine(data.log);
     if (data.status !== undefined) {
@@ -1209,6 +1206,18 @@ async function showServer(name, view = "overview", path = "") {
       renderActions(name, data.status);
     }
   });
+  opened.addEventListener("close", () => setTimeout(() => {
+    if (socket === opened) socket = connect(name);
+  }, 2000));
+  return opened;
+}
+
+async function showServer(name, view = "overview", path = "") {
+  const server = await api(`/servers/${name}`);
+  renderNav(server, view);
+  content(view === "overview" ? "overview-view" : "server-view");
+  renderActions(name, server.status);
+  socket = connect(name);
   if (view === "overview") return showOverview(server);
   const page = PAGES.find(([page]) => page === (view === "edit" ? "files" : view));
   document.getElementById("page-title").textContent = page ? pageLabel(server, page[0], page[1]) : name;

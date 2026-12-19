@@ -147,6 +147,26 @@ async fn administrator_runs_a_server_from_the_console_page() {
     fill(&page, "#console-input", "say hi").await;
     click(&page, "#console-send").await;
     wait_for_text(&page, "#console-log", "command: say hi").await;
+    js(&page, "socket.close(); 'closed'").await;
+    for _ in 0..100 {
+        if js(
+            &page,
+            "String(socket.readyState === WebSocket.OPEN && socket.url.endsWith('/survival'))",
+        )
+        .await
+            == "true"
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    fill(&page, "#console-input", "say again").await;
+    click(&page, "#console-send").await;
+    wait_for_text(&page, "#console-log", "command: say again").await;
+    assert_eq!(
+        js(&page, "String([...document.querySelectorAll('#console-log div')].filter(line => line.textContent.includes('Done (')).length)").await,
+        "1"
+    );
     let scrolled = |script: &str| {
         format!(
             "(() => {{ const log = document.getElementById('console-log'); {script}; return String(log.scrollHeight - log.scrollTop - log.clientHeight < 2); }})()"

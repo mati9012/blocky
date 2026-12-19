@@ -51,6 +51,10 @@ pub enum Error {
     Refused(String),
     #[error("release {0} has no download for this computer ({1})")]
     NoReleaseAsset(String, String),
+    #[error("release {0} lists no SHA-256 checksum for {1}, so Blocky will not install it")]
+    UnverifiedRelease(String, String),
+    #[error("the download of {0} does not match the SHA-256 checksum of release {1}")]
+    ChecksumMismatch(String, String),
     #[error("installing the mod loader for Minecraft {0} failed")]
     InstallFailed(String),
     #[error("server {0} crashed ({1})")]

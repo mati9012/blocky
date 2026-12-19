@@ -64,6 +64,11 @@ enum Command {
         java: Option<PathBuf>,
         #[command(flatten)]
         https: Https,
+        #[arg(
+            long,
+            help = "Trust X-Forwarded-For, -Proto and -Host from a reverse proxy on this computer"
+        )]
+        behind_proxy: bool,
     },
     #[command(about = "Install the newest Blocky release from GitHub in place of this one")]
     Update {
@@ -190,6 +195,8 @@ enum FilesAction {
 enum ServiceAction {
     #[command(about = "Install the panel as a service that starts at boot; asks for sudo")]
     Install {
+        #[arg(long, default_value = "0.0.0.0")]
+        host: String,
         #[arg(long, default_value_t = 8080)]
         port: u16,
         #[arg(
@@ -199,6 +206,11 @@ enum ServiceAction {
         java: Option<PathBuf>,
         #[command(flatten)]
         https: Https,
+        #[arg(
+            long,
+            help = "Trust X-Forwarded-For, -Proto and -Host from a reverse proxy on this computer"
+        )]
+        behind_proxy: bool,
     },
     #[command(about = "Show whether the panel service is running")]
     Status,
@@ -453,6 +465,7 @@ async fn run(
             port,
             java,
             https,
+            behind_proxy,
         } => {
             blocky_server::serve(
                 home.to_path_buf(),
@@ -461,6 +474,7 @@ async fn run(
                 &host,
                 port,
                 https.tls(),
+                behind_proxy,
             )
             .await?;
         }
@@ -485,8 +499,21 @@ async fn run(
             }
         }
         Command::Service { action } => match action {
-            ServiceAction::Install { port, java, https } => {
-                service::install(home, port, &blocky_core::java::find(java), https.tls())?;
+            ServiceAction::Install {
+                host,
+                port,
+                java,
+                https,
+                behind_proxy,
+            } => {
+                service::install(
+                    home,
+                    &host,
+                    port,
+                    &blocky_core::java::find(java),
+                    https.tls(),
+                    behind_proxy,
+                )?;
                 println!(
                     "Installed blocky.service; the panel runs on port {port} and starts at boot"
                 );

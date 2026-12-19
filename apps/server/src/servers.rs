@@ -1,7 +1,9 @@
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{FromRequestParts, Path, State};
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use axum::extract::{ConnectInfo, FromRequestParts, Path, State};
 use axum::http::StatusCode;
-use axum::http::header::{HOST, ORIGIN};
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -13,7 +15,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::auth::{Account, Role};
-use crate::{Failure, Shared, current_user, fail};
+use crate::{Failure, Shared, current_user, fail, same_site, session_token};
+
+const KEEP_ALIVE: Duration = Duration::from_secs(30);
 
 pub struct User(pub Account);
 pub struct Operator;
@@ -162,20 +166,20 @@ struct Input {
 }
 
 async fn console(
-    User(account): User,
+    _: User,
     State(app): State<Shared>,
     Path(name): Path<String>,
-    parts: axum::http::HeaderMap,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: axum::http::HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Result<Response, Failure> {
-    let host = parts.get(HOST).and_then(|value| value.to_str().ok());
-    let origin = parts.get(ORIGIN).and_then(|value| value.to_str().ok());
-    if origin.is_some_and(|origin| origin.split_once("://").map(|(_, rest)| rest) != host) {
+    if !same_site(&app, peer, &headers) {
         return Err(fail(StatusCode::FORBIDDEN, "Cross-site request refused"));
     }
     let server = find(&app, &name)?;
+    let token = session_token(&headers).unwrap_or_default();
     Ok(upgrade
-        .on_upgrade(move |socket| stream(socket, app, server, account.role >= Role::Operator))
+        .on_upgrade(move |socket| stream(socket, app, server, token))
         .into_response())
 }
 
@@ -188,7 +192,14 @@ fn message(event: &Event, name: &str) -> Option<Message> {
     Some(Message::Text(body.to_string().into()))
 }
 
-async fn stream(mut socket: WebSocket, app: Shared, server: MinecraftServer, typing: bool) {
+fn still_signed_in(app: &Shared, token: &str) -> Option<Role> {
+    crate::auth::session_user(&app.home, token)
+        .ok()
+        .flatten()
+        .map(|account| account.role)
+}
+
+async fn stream(mut socket: WebSocket, app: Shared, server: MinecraftServer, token: String) {
     let name = server.name.clone();
     let (mut events, history) = {
         let supervisor = app.supervisor.lock().expect("supervisor lock");
@@ -208,8 +219,18 @@ async fn stream(mut socket: WebSocket, app: Shared, server: MinecraftServer, typ
             return;
         }
     }
+    let mut keep_alive =
+        tokio::time::interval_at(tokio::time::Instant::now() + KEEP_ALIVE, KEEP_ALIVE);
     loop {
         tokio::select! {
+            _ = keep_alive.tick() => {
+                if still_signed_in(&app, &token).is_none() {
+                    return;
+                }
+                if socket.send(Message::Ping(Default::default())).await.is_err() {
+                    return;
+                }
+            }
             event = events.recv() => match event {
                 Ok(event) => {
                     if let Some(message) = message(&event, &name)
@@ -223,9 +244,12 @@ async fn stream(mut socket: WebSocket, app: Shared, server: MinecraftServer, typ
             },
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Text(text))) => {
+                    let Some(role) = still_signed_in(&app, &token) else {
+                        return;
+                    };
                     if let Ok(input) = serde_json::from_str::<Input>(&text) {
                         let command = input.command.trim();
-                        if typing && !command.is_empty() {
+                        if role >= Role::Operator && !command.is_empty() {
                             app.supervisor.lock().expect("supervisor lock").send(&name, command);
                         }
                     }
