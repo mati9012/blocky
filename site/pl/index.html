@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blocky: serwery Minecraft, po prostu</title>
+<meta name="description" content="Twórz, uruchamiaj i zarządzaj serwerami Minecraft na Windows, macOS i Linux z aplikacji desktop, panelu web albo wiersza poleceń.">
+<link rel="icon" href="../assets/icon-256.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <a class="brand" href="./"><img src="../assets/icon-256.png" alt="">Blocky</a>
+    <nav class="links">
+      <a href="#features">Funkcje</a>
+      <a href="#install">Instalacja</a>
+      <a href="#start">Szybki start</a>
+      <a href="#panel">Panel web</a>
+      <a href="#vps">VPS</a>
+      <a href="#cli">Komendy</a>
+      <a href="https://github.com/mati9012/blocky">GitHub</a>
+    </nav>
+    <a class="lang" href="../">EN</a>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <img class="logo" src="../assets/icon-256.png" alt="Logo Blocky">
+    <h1>Serwery Minecraft, po prostu.</h1>
+    <p>Twórz, uruchamiaj i zarządzaj serwerami Minecraft na Windows, macOS i Linux z aplikacji desktop, własnego panelu web albo wiersza poleceń. Bez SSH, SFTP i Dockera.</p>
+    <div class="buttons">
+      <a class="button primary" href="https://github.com/mati9012/blocky/releases/latest">Pobierz v0.1.0</a>
+      <a class="button" href="#install">Jak zainstalować</a>
+      <a class="button" href="https://github.com/mati9012/blocky">Kod na GitHub</a>
+    </div>
+    <img class="shot" src="../screenshots/web-overview.jpg" alt="Panel web Blocky z działającym serwerem Paper">
+  </div>
+
+  <section id="features">
+    <h2>Funkcje</h2>
+    <p class="lead">Jeden rdzeń w Rust i trzy sposoby obsługi: <code>blocky</code>, <code>blocky-server</code> i <code>blocky-desktop</code>. Wszystkie korzystają z tego samego folderu <code>~/.blocky</code>.</p>
+    <div class="grid">
+      <div class="card"><h3>Każdy typ serwera</h3><p>Paper, Purpur, Vanilla, Fabric, Forge i NeoForge w każdej wersji. Blocky dobiera Javę wymaganą przez daną wersję.</p></div>
+      <div class="card"><h3>Konsola na żywo</h3><p>Start, stop i restart, wysyłanie komend i logi w czasie rzeczywistym.</p></div>
+      <div class="card"><h3>Modrinth w środku</h3><p>Pluginy i mody z ikonami i wyszukiwaniem na żywo. Blocky instaluje pasującą wersję razem z zależnościami i później ją aktualizuje.</p></div>
+      <div class="card"><h3>Pliki</h3><p>Przeglądanie, edycja, wgrywanie przeciągnięciem, pobieranie, zmiana nazwy, przenoszenie, kopiowanie i usuwanie.</p></div>
+      <div class="card"><h3>Kopie zapasowe</h3><p>Kopia zip i przywracanie jednym kliknięciem. Automatyczne kopie co kilka godzin, z których zostają tylko najnowsze.</p></div>
+      <div class="card"><h3>Statystyki i aktywność</h3><p>Wykresy CPU, pamięci i graczy, lista graczy online i dziennik tego, kto co zrobił.</p></div>
+      <div class="card"><h3>Użytkownicy i 2FA</h3><p>Role admin, operator i viewer, logowanie dwuskładnikowe TOTP, HTTPS, działanie za nginx.</p></div>
+      <div class="card"><h3>Aplikacja desktop</h3><p>Natywna aplikacja z wyglądami Nest i Bento. Zarządza też zdalnym panelem Blocky.</p></div>
+      <div class="card"><h3>Bezpieczne aktualizacje</h3><p><code>blocky update</code> i instalator sprawdzają sumy SHA-256, zanim cokolwiek podmienią.</p></div>
+    </div>
+  </section>
+
+  <section id="screenshots">
+    <h2>Zrzuty ekranu</h2>
+    <div class="gallery">
+      <figure><img src="../screenshots/web-home.jpg" alt="Strona główna ze wszystkimi serwerami" loading="lazy"><figcaption>Strona główna</figcaption></figure>
+      <figure><img src="../screenshots/web-console.jpg" alt="Konsola na żywo" loading="lazy"><figcaption>Konsola na żywo</figcaption></figure>
+      <figure><img src="../screenshots/web-plugins.jpg" alt="Pluginy z Modrinth" loading="lazy"><figcaption>Pluginy z Modrinth</figcaption></figure>
+      <figure><img src="../screenshots/web-files.jpg" alt="Menedżer plików" loading="lazy"><figcaption>Pliki</figcaption></figure>
+      <figure><img src="../screenshots/web-backups.jpg" alt="Kopie zapasowe" loading="lazy"><figcaption>Kopie zapasowe</figcaption></figure>
+      <figure><img src="../screenshots/desktop-home.jpg" alt="Aplikacja desktop" loading="lazy"><figcaption>Aplikacja desktop</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2>Instalacja</h2>
+    <h3>Wymagania</h3>
+    <p>Minecraft potrzebuje Javy:</p>
+    <ul>
+      <li>Java 21 dla 1.20.5–1.21.x</li>
+      <li>Java 17 dla 1.18–1.20.4</li>
+      <li>Java 25 dla 26.x i nowszych</li>
+    </ul>
+    <p>Blocky ostrzeże, gdy znaleziona Java jest za stara.</p>
+    <pre><code># macOS
+brew install openjdk@21
+# Debian / Ubuntu
+sudo apt install openjdk-21-jre-headless
+# Windows: zainstaluj Adoptium Temurin 21 z adoptium.net</code></pre>
+
+    <h3>Linux i macOS jedną linijką</h3>
+    <pre><code>curl -fsSL https://raw.githubusercontent.com/mati9012/blocky/main/install.sh | sh</code></pre>
+    <p>Skrypt pobiera <code>blocky</code> dla Twojego systemu i sprawdza go z plikiem <code>SHA256SUMS</code> z wydania. Instaluje do <code>/usr/local/bin</code>, jeśli masz tam prawo zapisu, a w przeciwnym razie do <code>~/.local/bin</code>. Gotowe binarki są dla Linux x86_64 i ARM64, macOS na Apple Silicon oraz Windows x86_64.</p>
+
+    <h3>Aplikacja desktop</h3>
+    <table>
+      <tr><th>System</th><th>Plik w wydaniu</th></tr>
+      <tr><td>macOS (Apple Silicon)</td><td><code>Blocky-macos-aarch64.app.zip</code>: rozpakuj i przenieś Blocky.app do Aplikacji</td></tr>
+      <tr><td>Windows</td><td><code>blocky-desktop-windows-x86_64.exe</code></td></tr>
+      <tr><td>Linux</td><td><code>blocky-desktop-linux-x86_64</code>, <code>blocky-desktop-linux-aarch64</code></td></tr>
+    </table>
+    <p class="note">Wydania nie są jeszcze podpisane. Jeśli macOS nie chce otworzyć aplikacji, uruchom <code>xattr -dr com.apple.quarantine /Applications/Blocky.app</code>. Na Windows wybierz <b>Więcej informacji → Uruchom mimo to</b>.</p>
+
+    <h3>Ze źródeł</h3>
+    <pre><code>git clone https://github.com/mati9012/blocky
+cd blocky
+cargo install --path apps/cli
+cargo install --path apps/desktop</code></pre>
+  </section>
+
+  <section id="start">
+    <h2>Szybki start</h2>
+    <h3>Wiersz poleceń</h3>
+    <pre><code>blocky versions --type paper | head
+blocky server create --name survival --type paper --minecraft 1.21.4 --memory 4G --accept-eula
+blocky start survival</code></pre>
+    <p><code>--accept-eula</code> oznacza akceptację <a href="https://aka.ms/MinecraftEULA">EULA Minecrafta</a>. <code>blocky start</code> podłącza konsolę: wpisujesz komendy, <code>restart</code> restartuje serwer, a Ctrl+C go zatrzymuje.</p>
+    <h3>Desktop</h3>
+    <p>Otwórz Blocky i kliknij <b>New server</b>. Wybierz typ, wersję i pamięć, zaakceptuj EULA i kliknij Create. Wygląd Nest albo Bento przełączasz w <b>Settings</b>. ⌘K (Ctrl+K) przeszukuje serwery, pliki i pluginy.</p>
+  </section>
+
+  <section id="panel">
+    <h2>Panel web</h2>
+    <pre><code>blocky web</code></pre>
+    <p>Otwórz <code>http://localhost:8080</code>. Przy pierwszym uruchomieniu terminal wypisze jednorazowy kod konfiguracji. Wpisz go razem z nazwą użytkownika i hasłem, żeby utworzyć administratora.</p>
+    <table>
+      <tr><th>Opcja</th><th>Znaczenie</th></tr>
+      <tr><td><code>--host 127.0.0.1</code></td><td>nasłuchuj tylko na tym komputerze (domyślnie <code>0.0.0.0</code>)</td></tr>
+      <tr><td><code>--port 8080</code></td><td>port panelu</td></tr>
+      <tr><td><code>--cert</code>, <code>--key</code></td><td>certyfikat i klucz PEM do serwowania HTTPS</td></tr>
+      <tr><td><code>--behind-proxy</code></td><td>ufaj nagłówkom <code>X-Forwarded-*</code> od proxy na tym samym komputerze</td></tr>
+      <tr><td><code>--java</code></td><td>Java, która uruchamia serwery</td></tr>
+      <tr><td><code>--home</code></td><td>folder danych, domyślnie <code>~/.blocky</code></td></tr>
+    </table>
+    <h3>Role</h3>
+    <table>
+      <tr><th>Rola</th><th>Może</th></tr>
+      <tr><td><b>admin</b></td><td>wszystko, łącznie z użytkownikami i usuwaniem serwerów</td></tr>
+      <tr><td><b>operator</b></td><td>uruchamiać serwery, używać konsoli, edytować pliki i ustawienia, instalować pluginy, robić kopie</td></tr>
+      <tr><td><b>viewer</b></td><td>tylko oglądać serwery, konsolę, statystyki i pliki</td></tr>
+    </table>
+    <p class="note">Operator może wgrywać pluginy i edytować pliki, czyli w praktyce uruchamiać kod na maszynie. Dawaj tę rolę tylko zaufanym osobom. Każdy użytkownik może włączyć na swoim koncie logowanie dwuskładnikowe TOTP.</p>
+  </section>
+
+  <section id="vps">
+    <h2>Na VPS</h2>
+    <p>Zainstaluj panel jako usługę systemd, która startuje razem z systemem i nasłuchuje tylko lokalnie:</p>
+    <pre><code>blocky service install --host 127.0.0.1 --port 8080 --behind-proxy
+blocky service status</code></pre>
+    <p>Usługa odmówi działania jako root i działa z <code>NoNewPrivileges</code> oraz <code>PrivateTmp</code>. Przed nią postaw nginx:</p>
+    <pre><code>server {
+    listen 443 ssl;
+    server_name panel.example.com;
+    ssl_certificate     /etc/letsencrypt/live/panel.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/panel.example.com/privkey.pem;
+    client_max_body_size 512m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 1h;
+        proxy_request_buffering off;
+    }
+}</code></pre>
+    <ul>
+      <li><code>Upgrade</code> i <code>Connection</code> przenoszą WebSocket konsoli na żywo.</li>
+      <li><code>client_max_body_size</code> pozwala wgrywać pliki do limitu panelu, czyli 512 MB.</li>
+      <li>Certyfikat dostaniesz przez <code>certbot --nginx -d panel.example.com</code>.</li>
+      <li>Otwórz porty 80, 443 i porty Minecrafta (domyślnie 25565), ale nie 8080.</li>
+    </ul>
+    <p>Bez nginx panel może sam serwować HTTPS: <code>blocky service install --cert fullchain.pem --key privkey.pem</code>.</p>
+  </section>
+
+  <section id="cli">
+    <h2>Komendy</h2>
+    <pre><code>blocky server create|rm       utwórz lub usuń serwer
+blocky servers                lista serwerów
+blocky versions --type KIND   wersje dla paper, purpur, vanilla, fabric, forge, neoforge
+blocky start NAME             uruchom serwer z konsolą
+blocky web                    uruchom panel web
+blocky service install|status|uninstall
+blocky update                 zainstaluj najnowsze wydanie
+blocky properties NAME [set KEY VALUE ...]
+blocky files NAME [PATH] [cat|write|mkdir|rename|rm|mv|cp|upload|download]
+blocky backups NAME [create|restore|auto|rm]
+blocky plugins NAME [add|search|install|updates|update|enable|disable|rm]
+blocky network NAME [--port PORT] [--public]
+blocky players NAME
+blocky stats NAME
+blocky logs NAME [FILE]</code></pre>
+    <pre><code>blocky properties survival set pvp false max-players 30
+blocky plugins survival install essentialsx
+blocky backups survival auto --every 6 --keep 10</code></pre>
+    <p>Każda komenda przyjmuje <code>--home</code> i <code>--help</code>.</p>
+  </section>
+
+  <section id="security">
+    <h2>Bezpieczeństwo</h2>
+    <ul>
+      <li>Hasła są hashowane algorytmem Argon2. Logowanie ma limit prób na adres IP, a kodu TOTP nie da się użyć drugi raz.</li>
+      <li>Ciasteczko sesji ma flagi <code>HttpOnly</code> i <code>SameSite=Strict</code>, a przy HTTPS także <code>Secure</code>. Żądania z innych domen są odrzucane.</li>
+      <li>Operacje na plikach nie wychodzą poza folder serwera.</li>
+      <li>Pobrane pliki Blocky są sprawdzane z sumami SHA-256 z wydania.</li>
+    </ul>
+    <p>Luki zgłaszaj przez <a href="https://github.com/mati9012/blocky/security/advisories/new">GitHub security advisories</a>.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="bar">
+    <span>Blocky · licencja MIT · niepowiązany z Mojang ani Microsoft</span>
+    <a href="https://github.com/mati9012/blocky">github.com/mati9012/blocky</a>
+  </div>
+</footer>
+</body>
+</html>

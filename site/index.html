@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blocky: Minecraft servers, made simple</title>
+<meta name="description" content="Create, run and manage Minecraft servers on Windows, macOS and Linux from a desktop app, a web panel or the command line.">
+<link rel="icon" href="assets/icon-256.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <a class="brand" href="./"><img src="assets/icon-256.png" alt="">Blocky</a>
+    <nav class="links">
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="#start">Quick start</a>
+      <a href="#panel">Web panel</a>
+      <a href="#vps">VPS</a>
+      <a href="#cli">Commands</a>
+      <a href="https://github.com/mati9012/blocky">GitHub</a>
+    </nav>
+    <a class="lang" href="pl/">PL</a>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <img class="logo" src="assets/icon-256.png" alt="Blocky logo">
+    <h1>Minecraft servers, made simple.</h1>
+    <p>Create, run and manage Minecraft servers on Windows, macOS and Linux from a desktop app, a self-hosted web panel or the command line. You don't need SSH, SFTP or Docker.</p>
+    <div class="buttons">
+      <a class="button primary" href="https://github.com/mati9012/blocky/releases/latest">Download v0.1.0</a>
+      <a class="button" href="#install">Install guide</a>
+      <a class="button" href="https://github.com/mati9012/blocky">Source on GitHub</a>
+    </div>
+    <img class="shot" src="screenshots/web-overview.jpg" alt="Blocky web panel showing a running Paper server">
+  </div>
+
+  <section id="features">
+    <h2>Features</h2>
+    <p class="lead">One Rust core with three faces, <code>blocky</code>, <code>blocky-server</code> and <code>blocky-desktop</code>, all sharing <code>~/.blocky</code>.</p>
+    <div class="grid">
+      <div class="card"><h3>Every server type</h3><p>Paper, Purpur, Vanilla, Fabric, Forge and NeoForge in any version. Blocky picks the right Java for each version.</p></div>
+      <div class="card"><h3>Live console</h3><p>Start, stop and restart, send commands, and watch logs stream as they happen.</p></div>
+      <div class="card"><h3>Modrinth built in</h3><p>Browse plugins and mods with icons and live search. Install a version that fits, with what it requires, and update later.</p></div>
+      <div class="card"><h3>Files</h3><p>Browse, edit, upload by drag and drop, download, rename, move, copy and delete.</p></div>
+      <div class="card"><h3>Backups</h3><p>Zip backups and restore with one click. Automatic backups every few hours keep only the newest.</p></div>
+      <div class="card"><h3>Stats and activity</h3><p>CPU, memory and player charts, players online, and a log of who did what.</p></div>
+      <div class="card"><h3>Users and 2FA</h3><p>Admin, operator and viewer roles, TOTP two-factor sign-in, HTTPS, works behind nginx.</p></div>
+      <div class="card"><h3>Desktop app</h3><p>A native app with the Nest and Bento looks that can also manage a remote Blocky panel.</p></div>
+      <div class="card"><h3>Safe updates</h3><p><code>blocky update</code> and the installer check SHA-256 checksums before replacing anything.</p></div>
+    </div>
+  </section>
+
+  <section id="screenshots">
+    <h2>Screenshots</h2>
+    <div class="gallery">
+      <figure><img src="screenshots/web-home.jpg" alt="Home with all servers" loading="lazy"><figcaption>Home</figcaption></figure>
+      <figure><img src="screenshots/web-console.jpg" alt="Live console" loading="lazy"><figcaption>Live console</figcaption></figure>
+      <figure><img src="screenshots/web-plugins.jpg" alt="Plugins from Modrinth" loading="lazy"><figcaption>Plugins from Modrinth</figcaption></figure>
+      <figure><img src="screenshots/web-files.jpg" alt="File manager" loading="lazy"><figcaption>Files</figcaption></figure>
+      <figure><img src="screenshots/web-backups.jpg" alt="Backups" loading="lazy"><figcaption>Backups</figcaption></figure>
+      <figure><img src="screenshots/desktop-home.jpg" alt="Desktop app" loading="lazy"><figcaption>Desktop app</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2>Install</h2>
+    <h3>Requirements</h3>
+    <p>Minecraft needs Java:</p>
+    <ul>
+      <li>Java 21 for 1.20.5 to 1.21.x</li>
+      <li>Java 17 for 1.18 to 1.20.4</li>
+      <li>Java 25 for 26.x and later</li>
+    </ul>
+    <p>Blocky warns you when the Java it finds is too old.</p>
+    <pre><code># macOS
+brew install openjdk@21
+# Debian / Ubuntu
+sudo apt install openjdk-21-jre-headless
+# Windows: install Adoptium Temurin 21 from adoptium.net</code></pre>
+
+    <h3>Linux and macOS: one line</h3>
+    <pre><code>curl -fsSL https://raw.githubusercontent.com/mati9012/blocky/main/install.sh | sh</code></pre>
+    <p>This downloads <code>blocky</code> for your system and checks it against the release's <code>SHA256SUMS</code>. It installs to <code>/usr/local/bin</code> when that folder is writable, otherwise to <code>~/.local/bin</code>. Prebuilt binaries cover Linux x86_64 and ARM64, macOS on Apple Silicon, and Windows x86_64.</p>
+
+    <h3>Desktop app</h3>
+    <table>
+      <tr><th>System</th><th>File in the release</th></tr>
+      <tr><td>macOS (Apple Silicon)</td><td><code>Blocky-macos-aarch64.app.zip</code>: unzip it and move Blocky.app to Applications</td></tr>
+      <tr><td>Windows</td><td><code>blocky-desktop-windows-x86_64.exe</code></td></tr>
+      <tr><td>Linux</td><td><code>blocky-desktop-linux-x86_64</code>, <code>blocky-desktop-linux-aarch64</code></td></tr>
+    </table>
+    <p class="note">The builds are not signed yet. On macOS run <code>xattr -dr com.apple.quarantine /Applications/Blocky.app</code> if Gatekeeper refuses to open the app. On Windows choose <b>More info → Run anyway</b>.</p>
+
+    <h3>From source</h3>
+    <pre><code>git clone https://github.com/mati9012/blocky
+cd blocky
+cargo install --path apps/cli
+cargo install --path apps/desktop</code></pre>
+  </section>
+
+  <section id="start">
+    <h2>Quick start</h2>
+    <h3>Command line</h3>
+    <pre><code>blocky versions --type paper | head
+blocky server create --name survival --type paper --minecraft 1.21.4 --memory 4G --accept-eula
+blocky start survival</code></pre>
+    <p><code>--accept-eula</code> means you accept the <a href="https://aka.ms/MinecraftEULA">Minecraft EULA</a>. <code>blocky start</code> attaches the console: type commands, type <code>restart</code> to restart, press Ctrl+C to stop.</p>
+    <h3>Desktop</h3>
+    <p>Open Blocky and click <b>New server</b>. Pick a type, version and memory, accept the EULA and click Create. Switch between the Nest and Bento looks in <b>Settings</b>. ⌘K or Ctrl+K searches servers, files and plugins.</p>
+  </section>
+
+  <section id="panel">
+    <h2>Web panel</h2>
+    <pre><code>blocky web</code></pre>
+    <p>Open <code>http://localhost:8080</code>. The first time, the terminal prints a one-time setup code. Enter it with a username and password to create the administrator.</p>
+    <table>
+      <tr><th>Option</th><th>Meaning</th></tr>
+      <tr><td><code>--host 127.0.0.1</code></td><td>listen only on this computer (default <code>0.0.0.0</code>)</td></tr>
+      <tr><td><code>--port 8080</code></td><td>port of the panel</td></tr>
+      <tr><td><code>--cert</code>, <code>--key</code></td><td>PEM certificate chain and key to serve HTTPS</td></tr>
+      <tr><td><code>--behind-proxy</code></td><td>trust <code>X-Forwarded-*</code> headers from a proxy on the same machine</td></tr>
+      <tr><td><code>--java</code></td><td>which Java runs the servers</td></tr>
+      <tr><td><code>--home</code></td><td>data folder, default <code>~/.blocky</code></td></tr>
+    </table>
+    <h3>Roles</h3>
+    <table>
+      <tr><th>Role</th><th>Can</th></tr>
+      <tr><td><b>admin</b></td><td>everything, including users and deleting servers</td></tr>
+      <tr><td><b>operator</b></td><td>run servers, use the console, edit files and settings, install plugins, make backups</td></tr>
+      <tr><td><b>viewer</b></td><td>see servers, console output, stats and files, read only</td></tr>
+    </table>
+    <p class="note">An operator can upload plugins and edit files, which means they can run code on the machine. Give that role only to people you trust. Every user can turn on TOTP two-factor sign-in for their account.</p>
+  </section>
+
+  <section id="vps">
+    <h2>Running on a VPS</h2>
+    <p>Install the panel as a systemd service that starts at boot and listens only locally:</p>
+    <pre><code>blocky service install --host 127.0.0.1 --port 8080 --behind-proxy
+blocky service status</code></pre>
+    <p>The service refuses to run as root and runs with <code>NoNewPrivileges</code> and <code>PrivateTmp</code>. Then put nginx in front of it:</p>
+    <pre><code>server {
+    listen 443 ssl;
+    server_name panel.example.com;
+    ssl_certificate     /etc/letsencrypt/live/panel.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/panel.example.com/privkey.pem;
+    client_max_body_size 512m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 1h;
+        proxy_request_buffering off;
+    }
+}</code></pre>
+    <ul>
+      <li><code>Upgrade</code> and <code>Connection</code> carry the live console's WebSocket.</li>
+      <li><code>client_max_body_size</code> lets uploads reach the panel's 512 MB limit.</li>
+      <li>Get a certificate with <code>certbot --nginx -d panel.example.com</code>.</li>
+      <li>Open ports 80, 443 and your Minecraft ports (25565 by default), but not 8080.</li>
+    </ul>
+    <p>Without nginx, serve HTTPS directly: <code>blocky service install --cert fullchain.pem --key privkey.pem</code>.</p>
+  </section>
+
+  <section id="cli">
+    <h2>Commands</h2>
+    <pre><code>blocky server create|rm       create or delete a server
+blocky servers                list servers
+blocky versions --type KIND   versions for paper, purpur, vanilla, fabric, forge, neoforge
+blocky start NAME             run a server with its console attached
+blocky web                    run the web panel
+blocky service install|status|uninstall
+blocky update                 install the newest release
+blocky properties NAME [set KEY VALUE ...]
+blocky files NAME [PATH] [cat|write|mkdir|rename|rm|mv|cp|upload|download]
+blocky backups NAME [create|restore|auto|rm]
+blocky plugins NAME [add|search|install|updates|update|enable|disable|rm]
+blocky network NAME [--port PORT] [--public]
+blocky players NAME
+blocky stats NAME
+blocky logs NAME [FILE]</code></pre>
+    <pre><code>blocky properties survival set pvp false max-players 30
+blocky plugins survival install essentialsx
+blocky backups survival auto --every 6 --keep 10</code></pre>
+    <p>Every command accepts <code>--home</code> and <code>--help</code>.</p>
+  </section>
+
+  <section id="security">
+    <h2>Security</h2>
+    <ul>
+      <li>Passwords are hashed with Argon2. Sign-in is rate limited per IP, and TOTP codes can't be reused.</li>
+      <li>Session cookies are <code>HttpOnly</code> and <code>SameSite=Strict</code>, and <code>Secure</code> over HTTPS. Requests from other origins are refused.</li>
+      <li>File operations stay inside the server folder.</li>
+      <li>Downloads of Blocky itself are checked against the release's SHA-256 checksums.</li>
+    </ul>
+    <p>Report vulnerabilities through <a href="https://github.com/mati9012/blocky/security/advisories/new">GitHub security advisories</a>.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="bar">
+    <span>Blocky · MIT License · not affiliated with Mojang or Microsoft</span>
+    <a href="https://github.com/mati9012/blocky">github.com/mati9012/blocky</a>
+  </div>
+</footer>
+</body>
+</html>
