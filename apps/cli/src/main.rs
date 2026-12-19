@@ -7,6 +7,8 @@ use blocky_core::{ServerStatus, ServerType};
 use blocky_core::{backups, logs, plugins, properties, stats};
 use clap::{Parser, Subcommand, ValueEnum};
 
+mod service;
+
 #[derive(Parser)]
 #[command(name = "blocky", version, about = "Minecraft servers, made simple.")]
 struct Cli {
@@ -56,6 +58,11 @@ enum Command {
             help = "Java executable [default: $JAVA_HOME/bin/java, then java]"
         )]
         java: Option<PathBuf>,
+    },
+    #[command(about = "Run the web panel as a systemd service on Linux")]
+    Service {
+        #[command(subcommand)]
+        action: ServiceAction,
     },
     #[command(about = "Show or change a server's server.properties")]
     Properties {
@@ -155,6 +162,24 @@ enum FilesAction {
         #[arg(long, help = "Replace an existing local file or folder")]
         force: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum ServiceAction {
+    #[command(about = "Install the panel as a service that starts at boot; asks for sudo")]
+    Install {
+        #[arg(long, default_value_t = 8080)]
+        port: u16,
+        #[arg(
+            long,
+            help = "Java executable [default: $JAVA_HOME/bin/java, then java]"
+        )]
+        java: Option<PathBuf>,
+    },
+    #[command(about = "Show whether the panel service is running")]
+    Status,
+    #[command(about = "Stop the panel service and remove it; asks for sudo")]
+    Uninstall,
 }
 
 #[derive(Subcommand)]
@@ -348,6 +373,23 @@ async fn run(
             )
             .await?;
         }
+        Command::Service { action } => match action {
+            ServiceAction::Install { port, java } => {
+                service::install(home, port, &blocky_core::java::find(java))?;
+                println!(
+                    "Installed blocky.service; the panel runs on port {port} and starts at boot"
+                );
+            }
+            ServiceAction::Status => {
+                if !service::status()? {
+                    return Err(std::io::Error::other("blocky.service is not running").into());
+                }
+            }
+            ServiceAction::Uninstall => {
+                service::uninstall()?;
+                println!("Removed blocky.service");
+            }
+        },
         Command::Servers => {
             let servers = servers::list(home)?;
             if servers.is_empty() {

@@ -1,0 +1,60 @@
+use std::io::{Error, Write};
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+const UNIT: &str = "/etc/systemd/system/blocky.service";
+
+pub fn install(home: &Path, port: u16, java: &Path) -> Result<(), Error> {
+    linux()?;
+    let user = std::env::var("USER").map_err(|_| Error::other("cannot tell the current user"))?;
+    let blocky = std::env::current_exe()?;
+    let home = std::path::absolute(home)?;
+    let unit = format!(
+        "[Unit]\nDescription=Blocky web panel\nWants=network-online.target\nAfter=network-online.target\n\n\
+         [Service]\nUser={user}\nExecStart=\"{}\" --home \"{}\" web --port {port} --java \"{}\"\nRestart=on-failure\n\n\
+         [Install]\nWantedBy=multi-user.target\n",
+        blocky.display(),
+        home.display(),
+        java.display()
+    );
+    let mut tee = Command::new("sudo")
+        .args(["tee", UNIT])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()?;
+    tee.stdin.take().unwrap().write_all(unit.as_bytes())?;
+    checked("sudo tee", tee.wait()?.success())?;
+    sudo(&["systemctl", "daemon-reload"])?;
+    sudo(&["systemctl", "enable", "--now", "blocky.service"])
+}
+
+pub fn status() -> Result<bool, Error> {
+    linux()?;
+    Ok(Command::new("systemctl")
+        .args(["status", "blocky.service", "--no-pager"])
+        .status()?
+        .success())
+}
+
+pub fn uninstall() -> Result<(), Error> {
+    linux()?;
+    sudo(&["systemctl", "disable", "--now", "blocky.service"])?;
+    sudo(&["rm", "-f", UNIT])?;
+    sudo(&["systemctl", "daemon-reload"])
+}
+
+fn sudo(args: &[&str]) -> Result<(), Error> {
+    let done = Command::new("sudo").args(args).status()?.success();
+    checked(&format!("sudo {}", args.join(" ")), done)
+}
+
+fn checked(command: &str, done: bool) -> Result<(), Error> {
+    done.then_some(())
+        .ok_or_else(|| Error::other(format!("{command} failed")))
+}
+
+fn linux() -> Result<(), Error> {
+    cfg!(target_os = "linux")
+        .then_some(())
+        .ok_or_else(|| Error::other("the system service needs Linux with systemd"))
+}
